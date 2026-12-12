@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kreska — ze zdjęcia w animację</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111214;color:#f5f5f2;font:15px system-ui,sans-serif;--lime:#c0fa77;--line:#343539;--dim:#a6a7af}
+header,main{width:min(1240px,93%);margin:auto}header,.row,button,a{display:flex;align-items:center;gap:12px}header,.spread{justify-content:space-between}
+header{height:86px;border-bottom:1px solid var(--line);margin-bottom:38px}
+strong{font-size:24px;letter-spacing:-1px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round}
+strong svg{width:38px;height:36px;color:var(--lime)}small,output,time{font:12px monospace;color:var(--dim)}small{letter-spacing:1.5px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:28px;padding-bottom:38px}
+section,aside{min-width:0}aside{background:#1b1c20;border:1px solid var(--line);border-radius:18px;padding:24px}
+#stage{border:1px solid var(--line);border-radius:16px;background:black;overflow:hidden;position:relative;display:grid;place-items:center;height:clamp(380px,55vh,690px)}
+canvas{width:100%;height:100%;object-fit:contain;position:absolute}
+button,a,select{font:600 14px system-ui;color:inherit;background:#292b30;border:1px solid #404247;border-radius:10px;padding:12px;cursor:pointer;justify-content:center;text-decoration:none}
+button:hover,a:hover{filter:brightness(1.16)}button:disabled{opacity:.5;cursor:default}
+#upload,#save,a,select{width:100%}#upload,a{background:var(--lime);color:#101210;border:none}
+h1{font-size:21px;letter-spacing:-.6px;margin:0 0 18px}
+p{font-size:13px;color:var(--dim);line-height:1.55;margin:10px 0 0;overflow-wrap:anywhere}
+hr{border:none;border-top:1px solid var(--line);margin:23px 0}
+label{font-size:14px;display:block;margin:20px 0 9px}output{color:var(--lime)}
+input{cursor:pointer;accent-color:var(--lime);width:100%;margin:0;min-width:0}
+#bar{margin:16px 0}#bar button{border:0;background:transparent;padding:7px}
+#bar #play{background:#fff;color:black;border-radius:50%;padding:12px}
+#bar time{white-space:nowrap}#now{color:white}#info{margin:0 0 14px}#name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#status{color:var(--lime)}[hidden]{display:none!important}
+@media(max-width:850px){main{grid-template-columns:1fr;gap:10px;max-width:680px}header{height:64px;margin-bottom:20px}#stage{height:clamp(225px,40vh,460px)}aside{padding:18px}#bar{gap:7px}small{font-size:10px}#bar #play{padding:10px}hr{margin:16px 0}}
+</style>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska</strong><small>STUDIO ANIMACJI</small></header>
+<main><section>
+<div class="row spread" id="info"><span id="name">Przykład · Górskie jezioro</span><small id="size"></small></div>
+<div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
+<div id="bar" class="row"><button id="restart" aria-label="Od początku"><svg viewBox="0 0 24 24"><path d="M4 10A8.5 8.5 0 1 1 5 17M4 4v6h6"/></svg></button><button id="play" aria-label="Odtwórz"></button><time id="now"></time><input type="range" min="0" max="15000" step="1" id="seek" aria-label="Czas w milisekundach"><time>00:15</time><button id="full" aria-label="Pełny ekran"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
+<p id="status" role="status"></p></section>
+<aside><h1>Utwórz animację</h1>
+<input hidden id="file" type="file" accept="image/*">
+<button id="upload"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v6h18v-6"/></svg>Wybierz zdjęcie</button>
+<p>Możesz też przeciągnąć plik na stronę. Zdjęcie zostaje na Twoim urządzeniu.</p>
+<hr>
+<label class="row spread" for="detail">Szczegółowość <output id="dv"></output></label>
+<input id="detail" type="range" min="0" max="100" value="51">
+<label class="row spread" for="width">Grubość linii <output id="wv"></output></label>
+<input id="width" type="range" min="0.6" max="4" step=".1" value="2.1">
+<label for="order">Kolejność rysowania</label>
+<select id="order"><option>Od konturów do detali</option><option>Od środka</option><option>Od góry</option><option>Od lewej</option></select>
+<hr><button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></svg>Eksportuj film · 15 s</button>
+<a id="link" hidden>Pobierz film</a><p id="note">Czarne tło i białe linie. Bez dźwięku.</p>
+</aside></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),c=$('art'),g=c.getContext('2d',{alpha:false}),seek=$('seek'),statusEl=$('status');
+let paths=[],lengthSum=0,source=null,raf=0,busy=false,scale=1;
+function add(points,priority){
+ if(points.length<2)return;
+ let distance=[0],s=0;
+ for(let j=1;j<points.length;j++){
+ const [x,y]=points[j], [u,v]=points[j-1];s+=Math.hypot(x-u,y-v);distance.push(s)
+ }
+ if(s)paths.push({points,distance,s,priority:priority??-s});
+}
+function demo(){
+ c.width=1600;c.height=900;scale=1;
+ let seed=33;const rnd=()=>((seed=seed*16807%2147483647)/2147483647),sin=Math.sin;
+ const ridge=x=>599-Math.max(0,286-Math.abs(x-608)*.86,380-Math.abs(x-819)*.91,260-Math.abs(x-1010)*.88,166-Math.abs(x-1200)*.71,128-Math.abs(x-403)*.59)+9*sin(x*.053)+5*sin(x*.116)+3*sin(x*.33);
+ let arc=[];
+ for(let a=0;a<6.29;a+=.007){let x=860+260*Math.cos(a),y=375+260*sin(a);if(y<ridge(x)-6)arc.push([x,y]);else{add(arc,-2100);arc=[]}}
+ add(arc,-2100);
+ let contour=[];
+ for(let x=185;x<1415;x+=2)contour.push([x,ridge(x)+rnd()*4]);
+ add(contour,-2500);
+ for(let i=0;i<230+Number($('detail').value)*9;i++){
+ let x=236+rnd()*1128,y=ridge(x)+6,dir=ridge(x+14)>ridge(x-14)?1:-1;
+ let line=[],n=3+Math.pow(rnd(),3)*(dir>0?24:60);
+ for(let j=0;j<n&&y<605;j++){line.push([x,y]);x+=dir*(2+rnd()*6)+sin(y*.06)*3;y+=3+rnd()*6;if(y<ridge(x))break}
+ add(line)
+ }
+ for(let side of [-1,1])for(let i=0;i<105;i++){
+ let x=800+side*(265+rnd()*355),h=(Math.abs(x-800)-240)*(.1+rnd()*.44),y=613+sin(x*.01)*6;
+ add([[x,y],[x,y-h]]);
+ for(let j=1;j<10;j++){let v=y-h+h*j/12,b=h*j*.019;add([[x-b,v+b*.8],[x,v],[x+b,v+b*.9]])}
+ }
+ for(let i=0;i<340;i++){let t=rnd(),x=800+(rnd()-.5)*(1270-890*t),y=625+t*t*192;add([[x,y],[x+5+rnd()*90*(1-t),y+rnd()*2]])}
+ for(let i=0;i<55;i++){let x=350+rnd()*900,y=96+rnd()*215;if(y<ridge(x)-40)add([[x,y],[x+1,y+1]])}
+}
+function trace(img){
+ const a=document.createElement('canvas'),ctx=a.getContext('2d'),k=900/Math.max(img.width,img.height);
+ const w=a.width=Math.max(2,Math.round(img.width*k)),h=a.height=Math.max(2,Math.round(img.height*k)),n=w*h;
+ c.width=w*2;c.height=h*2;scale=2;
+ ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
+ const rgba=ctx.getImageData(0,0,w,h).data,L=new Float32Array(n),tmp=new Float32Array(n),mag=new Float32Array(n),dir=new Int32Array(n),edge=new Uint8Array(n);
+ for(let i=0;i<n;i++)L[i]=.299*rgba[i*4]+.587*rgba[i*4+1]+.114*rgba[i*4+2];
+ const d=+$('detail').value;
+ for(let j=0;j<(d<35?4:d<75?2:1);j++){
+ for(let i=1;i<n-1;i++)tmp[i]=(L[i-1]+2*L[i]+L[i+1])/4;
+ for(let i=w;i<n-w;i++)L[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])/4
+ }
+ let peak=0;
+ for(let i=2*w;i<n-2*w;i++){
+ if(i%w<3||i%w>=w-3)continue;
+ let x=L[i+1]-L[i-1],y=L[i+w]-L[i-w];
+ mag[i]=Math.hypot(x,y);peak=Math.max(peak,mag[i]);
+ dir[i]=Math.abs(x)>2.414*Math.abs(y)?1:Math.abs(y)>2.414*Math.abs(x)?w:x*y>0?w+1:w-1
+ }
+ const threshold=Math.min(peak*.5,4+62*(1-d/100)**2);
+ for(let i=2*w;i<n-2*w;i++)if(mag[i]>threshold*.42&&mag[i]>=mag[i-dir[i]]&&mag[i]>mag[i+dir[i]])edge[i]=1;
+ const neighbors=[1,-1,w,-w,w+1,w-1,-w+1,-w-1];
+ function walk(i){
+ let points=[],prev=0;
+ while(true){
+ let best=0,score=-1;
+ for(let step of neighbors)if(edge[i+step]){
+ let v=(step===prev?1:0)+(Math.abs(step)===w||Math.abs(step)===1?.7:0)+mag[i+step]/400;
+ if(v>score){best=step;score=v}
+ }
+ if(!best)break;
+ i+=best;prev=best;edge[i]=0;points.push([i%w,Math.floor(i/w)])
+ }
+ return points
+ }
+ for(let i=0;i<n;i++)if(edge[i]&&mag[i]>=threshold){
+ edge[i]=0;
+ let p=walk(i).reverse().concat([[i%w,Math.floor(i/w)]],walk(i));
+ if(p.length<Math.round(13-d*.1))continue;
+ let smooth=[p[0]];
+ for(let j=1;j<p.length-1;j+=2)smooth.push(p[j].map((x,b)=>(p[j-1][b]+2*x+p[j+1][b])/4));
+ smooth.push(p[p.length-1]);add(smooth)
+ }
+}
+function arrange(){
+ const order=$('order').selectedIndex;
+ for(let p of paths){
+ let [x,y]=p.points[0];p.key=[p.priority,Math.hypot(x-c.width/scale/2,y-c.height/scale/2),y,x][order]
+ }
+ paths.sort((a,b)=>a.key-b.key);lengthSum=0;
+ for(let p of paths){p.start=lengthSum;lengthSum+=p.s}
+}
+let completed=0;
+function reset(){
+ g.setTransform(scale,0,0,scale,0,0);g.fillStyle='black';g.fillRect(0,0,c.width,c.height);completed=0;
+ g.strokeStyle='white';g.lineCap=g.lineJoin='round';g.lineWidth=+$('width').value/scale
+}
+function draw(ms,force=false){
+ if(force||ms<+seek.value)reset();
+ seek.value=ms;$('now').textContent='00:'+String(Math.floor(ms/1000)).padStart(2,'0');
+ let target=lengthSum*Math.min(1,ms/14500);
+ // Redraw the active stroke from a clean copy of all finished strokes.
+ if(!completed)reset();
+ else if(lastPartial)g.drawImage(base,0,0,c.width/scale,c.height/scale);
+ let before=completed;
+ g.beginPath();
+ while(completed<paths.length){
+ let p=paths[completed];if(p.start+p.s>target)break;
+ g.moveTo(...p.points[0]);for(let j=1;j<p.points.length;j++)g.lineTo(...p.points[j]);completed++
+ }
+ g.stroke();
+ if(completed!==before)base.getContext('2d').drawImage(c,0,0);
+ let p=paths[completed];lastPartial=!!p;
+ if(p&&target>p.start){
+ let t=target-p.start;g.beginPath();g.moveTo(...p.points[0]);
+ for(let j=1;j<p.points.length;j++){
+ let [x,y]=p.points[j];
+ if(p.distance[j]>t){
+ let [a,b]=p.points[j-1],r=(t-p.distance[j-1])/(p.distance[j]-p.distance[j-1]);
+ g.lineTo(a+(x-a)*r,b+(y-b)*r);break
+ }
+ g.lineTo(x,y)
+ }
+ g.stroke()
+ }
+}
+const base=document.createElement('canvas');let lastPartial=false;
+function pause(){
+ cancelAnimationFrame(raf);raf=0;$('play').ariaLabel='Odtwórz';$('play').innerHTML='<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4L20 12 7 20Z"/></svg>'
+}
+function play(from){
+ pause();if(from>=15000)from=0;
+ draw(from,true);let start=performance.now()-from;
+ $('play').ariaLabel='Pauza';$('play').innerHTML='<svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></svg>';
+ function frame(){let t=Math.min(15000,performance.now()-start);draw(t);if(t<15000)raf=requestAnimationFrame(frame);else pause()}
+ raf=requestAnimationFrame(frame)
+}
+function refresh(run=false,rebuild=true){
+ pause();clearLink();
+ if(rebuild){paths=[];source?trace(source):demo();base.width=c.width;base.height=c.height}
+ arrange();$('size').textContent=c.width+' × '+c.height;
+ statusEl.textContent=paths.length?'':'Brak wyraźnych krawędzi. Zwiększ szczegółowość lub wybierz inne zdjęcie.';
+ $('save').disabled=$('play').disabled=$('restart').disabled=!paths.length;
+ if(run&&paths.length)play(0);else draw(15000,true)
+}
+function labels(){$('wv').textContent=(+$('width').value).toFixed(1)+' px';$('dv').textContent=$('detail').value+'%'}
+$('play').onclick=()=>raf?pause():play(+seek.value);
+$('restart').onclick=()=>play(0);
+seek.oninput=()=>{pause();draw(+seek.value,true)};
+$('width').oninput=()=>{labels();pause();clearLink();draw(15000,true)};
+$('detail').oninput=labels;$('detail').onchange=()=>refresh();
+$('order').onchange=()=>refresh(true,false);
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('stage').requestFullscreen();
+$('full').hidden=!document.fullscreenEnabled;
+$('stage').onclick=()=>{if(!busy)$('play').click()};
+$('upload').onclick=()=>$('file').click();
+$('file').onchange=e=>{loadImage(e.target.files[0]);e.target.value=''};
+window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();loadImage(e.dataTransfer.files[0])};
+let serial=0;
+async function loadImage(file){
+ if(!file||busy)return;
+ let id=++serial,url=URL.createObjectURL(file),img=new Image();
+ try{
+ img.src=url;await img.decode();if(id!==serial||busy)return;
+ source=img;$('name').textContent=file.name;refresh(true)
+ }catch{statusEl.textContent='Nie można odczytać obrazu. Spróbuj pliku JPG lub PNG.'}finally{URL.revokeObjectURL(url)}
+}
+function clearLink(){
+ if($('link').href)URL.revokeObjectURL($('link').href);
+ $('link').removeAttribute('href');$('link').hidden=true;$('save').hidden=false
+}
+// ISO BMFF: one video track, one chunk, 450 samples, no audio.
+function mp4(samples,config){
+ const bytes=(...args)=>new Uint8Array(args),u=n=>bytes(n>>>24,n>>>16,n>>>8,n),short=n=>bytes(n>>8,n),str=s=>new TextEncoder().encode(s),zero=n=>new Uint8Array(n);
+ function box(name,...parts){
+ let size=8+parts.reduce((s,p)=>s+p.length,0),b=zero(size),i=8;
+ b.set(u(size));b.set(str(name),4);for(let p of parts){b.set(p,i);i+=p.length}return b
+ }
+ const matrix=box('temp',u(65536),zero(12),u(65536),zero(12),u(1<<30)).slice(8);
+ const f=box('ftyp',str('isom'),u(512),str('isomiso2avc1mp41'));
+ const t=u(450),z=u(0),one=u(1),w=c.width,h=c.height;
+ const mv=box('mvhd',zero(12),u(30),t,u(65536),short(256),zero(10),matrix,zero(24),u(2));
+ const tk=box('tkhd',u(7),zero(8),one,z,t,zero(16),matrix,u(w*65536),u(h*65536));
+ const md=box('mdhd',zero(12),u(30),t,short(21956),short(0));
+ const hd=box('hdlr',zero(8),str('vide'),zero(12),str('Video'),bytes(0));
+ const avc=box('avc1',zero(6),short(1),zero(16),short(w),short(h),u(72<<16),u(72<<16),z,short(1),zero(32),short(24),short(65535),box('avcC',config));
+ const keys=samples.flatMap((s,i)=>s.key?[u(i+1)]:[]);
+ const st=box('stbl',box('stsd',z,one,avc),box('stts',z,one,t,one),box('stss',z,u(keys.length),...keys),box('stsc',z,one,one,t,one),box('stsz',z,z,t,...samples.map(s=>u(s.b.length))),box('stco',z,one,u(f.length+8)));
+ const minf=box('minf',box('vmhd',one,zero(8)),box('dinf',box('dref',z,one,box('url ',one))),st);
+ return new Blob([f,box('mdat',...samples.map(s=>s.b)),box('moov',mv,box('trak',tk,box('mdia',md,hd,minf)))],{type:'video/mp4'})
+}
+async function encode(){
+ let samples=[],config,error;
+ const enc=new VideoEncoder({output(chunk,meta){
+ let b=new Uint8Array(chunk.byteLength);chunk.copyTo(b);
+ samples.push({b,key:chunk.type==='key',time:chunk.timestamp});
+ if(meta.decoderConfig?.description)config=new Uint8Array(meta.decoderConfig.description)
+ },error(e){error=e}});
+ try{
+ enc.configure({codec:'avc1.420032',width:c.width,height:c.height,bitrate:10000000,framerate:30,latencyMode:'realtime',avc:{format:'avc'}});
+ for(let i=0;i<450;i++){
+ if(error)throw error;
+ draw(i*1000/30,i===0);
+ const frame=new VideoFrame(c,{timestamp:Math.round(i*1e6/30)});
+ try{enc.encode(frame,{keyFrame:i%90===0})}finally{frame.close()}
+ if(i%8===0){statusEl.textContent='Tworzenie MP4 · '+Math.floor(i/4.5)+'%';await new Promise(r=>setTimeout(r,0))}
+ if(enc.encodeQueueSize>8)await enc.flush()
+ }
+ await enc.flush();if(!config||samples.length!==450||samples.some((s,i)=>i&&s.time<samples[i-1].time))throw Error();
+ return mp4(samples,config)
+ }finally{if(enc.state!=='closed')enc.close()}
+}
+async function record(){
+ const mime=['video/mp4','video/webm;codecs=vp8','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+ if(!mime)throw Error();
+ statusEl.textContent='Nagrywanie · pozostaw tę kartę otwartą przez 15 s';
+ draw(0,true);
+ const stream=c.captureStream(30),data=[];
+ try{
+ let r=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:10000000});
+ return await new Promise((ok,fail)=>{
+ r.ondataavailable=e=>{if(e.data.size)data.push(e.data)};
+ r.onerror=fail;r.onstop=()=>data.length?ok(new Blob(data,{type:mime})):fail();
+ r.start();let start=performance.now();
+ function next(){if(r.state!=='recording')return;
+ let t=performance.now()-start;if(document.hidden){fail();r.stop();return}
+ draw(Math.min(t,15000));if(t>=15000)r.stop();else raf=requestAnimationFrame(next)}
+ next()
+ })
+ }finally{stream.getTracks().forEach(t=>t.stop());pause()}
+}
+$('save').onclick=async()=>{
+ pause();busy=true;serial++;
+ let controls=document.querySelectorAll('button,input,select');controls.forEach(b=>b.disabled=true);
+ try{
+ let blob;try{blob=await encode()}catch{blob=await record()}
+ let a=$('link'),ext=blob.type.includes('mp4')?'mp4':'webm';
+ a.href=URL.createObjectURL(blob);a.download='Kreska.'+ext;a.textContent='Pobierz '+ext.toUpperCase()+' · '+(blob.size/1e6).toFixed(1)+' MB';a.hidden=false;$('save').hidden=true;
+ statusEl.textContent='Film jest gotowy do pobrania.'
+ }catch{statusEl.textContent='Eksport przerwany. Spróbuj w Chrome lub Safari i pozostaw kartę aktywną.'}
+ finally{busy=false;controls.forEach(b=>b.disabled=false);draw(15000,true)}
+};
+labels();refresh();
+</script></html>
