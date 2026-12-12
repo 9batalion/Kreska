@@ -36,8 +36,20 @@ details{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
 summary{cursor:pointer;font-weight:600;font-size:14px}
 small{white-space:nowrap}#info{font-size:13px}
 @media(max-width:850px){section{position:relative;top:0}#bar{margin:10px 0}#info{margin-bottom:10px}#size{letter-spacing:0}}
+
+html,body{max-width:100%;overflow-x:clip}
+input[type=checkbox]{width:18px;height:18px}
+#pick{width:100%;margin-top:8px}
+#stage.picking{outline:2px solid var(--lime);cursor:crosshair}
+#photoTools{border-top:1px solid var(--line);margin-top:14px}
+@media(max-width:850px){
+ main{grid-template-columns:minmax(0,1fr)}aside,section,#info,#bar{max-width:100%;min-width:0}
+ #name{flex:1 1 0}#size{font-size:10px}#bar input{flex:1 1 0;width:0}#bar button{flex:none}
+ select{font-size:16px;max-width:100%}select+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ header small{font-size:9px}strong{font-size:20px}#stage{border-radius:8px}
+}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska</strong><small>STUDIO ANIMACJI</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 2.0</strong><small>STUDIO ANIMACJI</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Górskie jezioro</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -58,6 +70,15 @@ small{white-space:nowrap}#info{font-size:13px}
 </select>
 <div class="row"><select aria-label="Kadrowanie" id="crop"><option>Dopasuj</option><option>Wypełnij</option></select>
 <select id="duration" aria-label="Długość filmu"><option value="10">10 sekund</option><option value="15" selected>15 sekund</option><option value="30">30 sekund</option><option value="60">60 sekund</option></select></div>
+<div id="photoTools" hidden>
+<label for="focusMode">Pierwszy plan</label>
+<select id="focusMode"><option>Środek kadru</option><option>Wskaż na zdjęciu</option><option>Cały obraz</option></select>
+<button id="pick" type="button">Wskaż główny obiekt</button>
+<label class="row spread" for="clean">Redukcja detali tła <output id="cv"></output></label>
+<input id="clean" type="range" min="0" max="100" value="65">
+<label for="ending">Zakończenie</label>
+<select id="ending"><option>Gotowy rysunek</option><option>Przejście do zdjęcia</option></select>
+</div>
 <label for="preset">Styl rysunku</label>
 <select id="preset"><option>Świetlny ślad</option><option>Czysty kontur</option><option>Rycina</option><option>Neon</option><option disabled>Własny</option></select>
 <details><summary>Efekty i ruch</summary>
@@ -67,6 +88,8 @@ small{white-space:nowrap}#info{font-size:13px}
 <input id="trail" type="range" min="0" max="100" value="65">
 <label class="row spread" for="zoom">Zbliżenie kamery <output id="zv"></output></label>
 <input id="zoom" type="range" min="0" max="20" value="0">
+<label class="row"><input type="checkbox" id="pen" checked>Świetlny punkt</label>
+<label class="row"><input type="checkbox" id="sparks">Iskry przy punkcie</label>
 <label for="shade">Kreskowanie zdjęcia</label>
 <select id="shade"><option>Wyłączone</option><option>Jasne partie</option><option>Cienie</option></select>
 <label for="pace">Tempo rysowania</label>
@@ -77,7 +100,7 @@ small{white-space:nowrap}#info{font-size:13px}
 <label class="row spread" for="width">Grubość linii <output id="wv"></output></label>
 <input id="width" type="range" min="0.6" max="6" step=".1" value="2.1">
 <label for="order">Kolejność rysowania</label>
-<select id="order"><option>Od konturów do detali</option><option>Od środka</option><option>Od góry</option><option>Od lewej</option></select>
+<select id="order"><option>Najpierw główny obiekt</option><option>Od środka</option><option>Od góry</option><option>Od lewej</option></select>
 </details><hr><button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></svg>Eksportuj film</button>
 <a id="link" hidden>Pobierz film</a><p id="note">30 kl./s · bez dźwięku. Podczas eksportu pozostaw kartę otwartą.</p>
 </aside></main>
@@ -120,15 +143,24 @@ function demo(){
 function trace(img){
  const a=document.createElement('canvas'),ctx=a.getContext('2d'),k=Math.min(1.8,Math.max(...$('format').value.split('x').map(Number))*.75/Math.max(img.width,img.height));
  const w=a.width=Math.max(2,Math.round(img.width*k)),h=a.height=Math.max(2,Math.round(img.height*k)),n=w*h;
- c.width=w*2;c.height=h*2;scale=2;
+ sw=w;sh=h;c.width=w*2;c.height=h*2;scale=2;
  ctx.imageSmoothingQuality="high";ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
  const rgba=ctx.getImageData(0,0,w,h).data,L=new Float32Array(n),tmp=new Float32Array(n),mag=new Float32Array(n),dir=new Int32Array(n),edge=new Uint8Array(n);
  for(let i=0;i<n;i++)L[i]=.299*rgba[i*4]+.587*rgba[i*4+1]+.114*rgba[i*4+2];
  const d=+$('detail').value;
- for(let j=0;j<(d<35?4:d<75?2:1);j++){
+ let fine;for(let j=0;j<(d<35?12:d<75?6:2);j++){
  for(let i=1;i<n-1;i++)tmp[i]=(L[i-1]+2*L[i]+L[i+1])/4;
  for(let i=w;i<n-w;i++)L[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])/4
+ if(j===0)fine=L.slice()
  }
+ const focus=$('focusMode').selectedIndex!==2;
+ const localRadius=Math.min(w,h)*.135;
+ if(focus)for(let y=Math.max(0,Math.floor(fy*h-localRadius));y<Math.min(h,fy*h+localRadius);y++)
+ for(let x=Math.max(0,Math.floor(fx*w-localRadius));x<Math.min(w,fx*w+localRadius);x++){
+ const i=y*w+x,mix=Math.min(.6,Math.max(0,(1-Math.hypot(x-fx*w,y-fy*h)/localRadius)*2.5));
+ L[i]+=mix*(fine[i]-L[i])
+ }
+ detectLights(L,w,h);
  // Diagonal hatching uses luminance bands, independent of edge detection.
  const shade=$('shade').selectedIndex;
  if(shade){
@@ -153,8 +185,8 @@ function trace(img){
  mag[i]=Math.hypot(x,y);peak=Math.max(peak,mag[i]);
  dir[i]=Math.abs(x)>2.414*Math.abs(y)?1:Math.abs(y)>2.414*Math.abs(x)?w:x*y>0?w+1:w-1
  }
- const threshold=Math.min(peak*.5,3+47*(1-d/100)**2);
- for(let i=2*w;i<n-2*w;i++)if(mag[i]>threshold*.42&&mag[i]>=mag[i-dir[i]]&&mag[i]>mag[i+dir[i]])edge[i]=1;
+ const threshold=Math.min(peak*.5,2+37*(1-d/100)**2);
+ for(let i=2*w;i<n-2*w;i++)if(mag[i]>threshold*.46&&mag[i]>=mag[i-dir[i]]&&mag[i]>mag[i+dir[i]])edge[i]=1;
  const neighbors=[1,-1,w,-w,w+1,w-1,-w+1,-w-1];
  function walk(i){
  let points=[],prev=0;
@@ -169,22 +201,75 @@ function trace(img){
  }
  return points
  }
- for(let i=0;i<n;i++)if(edge[i]&&mag[i]>=threshold){
+ for(let i=0;i<n;i++)if(edge[i]){
+ const precise=focus&&Math.hypot(i%w-fx*w,Math.floor(i/w)-fy*h)<localRadius*.83;
+ if(mag[i]<threshold*(precise?.94:1))continue;
  edge[i]=0;
  let p=walk(i).reverse().concat([[i%w,Math.floor(i/w)]],walk(i));
- if(p.length<Math.round(13-d*.1))continue;
- let smooth=[p[0]];
- for(let j=1;j<p.length-1;j+=2)smooth.push(p[j].map((x,b)=>(p[j-1][b]+2*x+p[j+1][b])/4));
- smooth.push(p[p.length-1]);add(smooth)
+ const bg=background(i%w,Math.floor(i/w));
+ if(p.length<(precise?7:Math.round((14-d*.105)*(1+bg*3.4))))continue;
+ if(!precise&&mag[i]<threshold*(1+bg*.48)&&p.length<60)continue;
+ add(curve(p,precise?3:Math.round(3+(100-d)*.035+bg*4)))
  }
 }
-function arrange(){
- const order=$('order').selectedIndex;
- for(let p of paths){
- let [x,y]=p.points[0];p.key=[p.priority,Math.hypot(x-(c.width/2-ox)/scale,y-(c.height/2-oy)/scale),y,x][order]
+let fx=.5,fy=.55,sw=0,sh=0,picking=false,lamps=[],cuts=[];
+const focusDistance=(x,y)=>Math.hypot((x/sw-fx)/.34,(y/sh-fy)/.33);
+const background=(x,y)=>$('focusMode').selectedIndex===2?0:Math.min(1,Math.max(0,(focusDistance(x,y)-.52)*1.6))*Number($('clean').value)/100;
+function curve(points,step){
+ // Resample quadratic Bézier arcs through the midpoints of adjacent segments.
+ const result=[points[0]],knots=[points[0]];
+ for(let i=step;i<points.length-1;i+=step)knots.push(points[i]);
+ knots.push(points[points.length-1]);
+ for(let j=1;j<knots.length-1;j++){
+ const [x,y]=result[result.length-1],[a,b]=knots[j],[x1,y1]=knots[j+1];
+ const endX=(a+x1)/2,endY=(b+y1)/2;
+ for(let i=1;i<=4;i++){
+ let t=i/4,r=1-t;result.push([r*r*x+2*t*r*a+t*t*endX,r*r*y+2*t*r*b+t*t*endY])
  }
- paths.sort((a,b)=>a.key-b.key);lengthSum=0;
- for(let p of paths){p.start=lengthSum;lengthSum+=p.s}
+ }
+ result.push(knots[knots.length-1]);return result
+}
+function detectLights(L,w,h){
+ lamps=[];const radius=Math.max(6,Math.round(Math.min(w,h)*.033));
+ for(let y=radius;y<h-radius&&lamps.length<6;y+=3){
+ for(let x=radius;x<w-radius&&lamps.length<6;x+=3){
+ let i=y*w+x;if(L[i]<244)continue;
+ let ring=0;
+ for(let j=0;j<12;j++){let a=j*Math.PI/6;ring+=L[i+Math.round(radius*Math.cos(a))+w*Math.round(radius*Math.sin(a))]}
+ if(ring/12<153&&!lamps.some(([a,b])=>Math.hypot(x-a,y-b)<radius*3))lamps.push([x,y])
+ }
+ }
+}
+function timing(t){
+ if(!cuts.length)return lengthSum*t;
+ let a=0,b=0;
+ for(const [end,dist] of cuts){
+ if(t<=end)return b+(dist-b)*(t-a)/(end-a);
+ a=end;b=dist
+ }
+ return lengthSum
+}
+function arrange(){
+ const order=$('order').selectedIndex,staged=source&&order===0&&$('focusMode').selectedIndex!==2;
+ for(const p of paths){
+ const [x,y]=p.points[0],[mx,my]=p.points[Math.floor(p.points.length/2)];
+ const bg=source?background(mx,my):0,shade=p.priority>=0;
+ const near=source&&Math.min(focusDistance(mx,my),focusDistance(x,y))<1 && !(my<sh*(fy-.22)&&y<sh*(fy-.17));
+ p.phase=shade?4:near?(p.s>sw*.105?0:1):(p.s>sw*.06?2:3);
+ p.weight=source?(shade?.48:(.74+.58*Math.min(1,p.s/115))*(1-.46*bg)):1;
+ p.opacity=shade?.52:1-.42*bg;
+ p.key=[p.priority,Math.hypot(x-(c.width/2-ox)/scale,y-(c.height/2-oy)/scale),y,x][order]
+ }
+ paths.sort((a,b)=>(staged?a.phase-b.phase:0)||a.key-b.key);
+ lengthSum=0;cuts=[];
+ let total=0;
+ for(let i=0;i<paths.length;i++){
+ const p=paths[i];p.start=lengthSum;lengthSum+=p.s;
+ if(staged&&p.phase!==paths[i+1]?.phase){
+ total+=[3,3,4,2,1.5][p.phase];cuts.push([total,lengthSum])
+ }
+ }
+ for(const cut of cuts)cut[0]/=total
 }
 const base=document.createElement('canvas'),ink=base.getContext('2d',{alpha:false});
 const halo=document.createElement('canvas'),light=halo.getContext('2d'),soft=document.createElement('canvas'),blurCtx=soft.getContext('2d');
@@ -227,6 +312,7 @@ function transform(ctx){
  ctx.lineWidth=+$('width').value*Math.max(c.width,c.height)/1920/scale
 }
 function reset(){
+ ink.globalAlpha=1;
  ink.setTransform(1,0,0,1,0,0);ink.fillStyle='black';ink.fillRect(0,0,c.width,c.height);
  transform(ink);completed=0;
 }
@@ -236,30 +322,35 @@ function stroke(ctx,p,t){
  let [x,y]=p.points[j];
  if(p.distance[j]>t){
  let [a,b]=p.points[j-1],r=(t-p.distance[j-1])/(p.distance[j]-p.distance[j-1]);
- ctx.lineTo(a+(x-a)*r,b+(y-b)*r);break
+ const pt=[a+(x-a)*r,b+(y-b)*r];ctx.lineTo(...pt);return pt
  }
  ctx.lineTo(x,y)
  }
+ return p.points[p.points.length-1]
 }
 function clock(ms){return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')}
 function draw(ms,force=false){
  if(force||ms<+seek.value)reset();
  seek.value=ms;$('now').textContent=clock(ms);
- const u=ms/duration,v=Math.min(1,ms/(duration-650)),progress=[v-.65*Math.sin(v*2*Math.PI)/(2*Math.PI),v,1-(1-v)**2][$('pace').selectedIndex];
- const target=lengthSum*progress;
+ const reveal=source&&$('ending').selectedIndex===1;
+ const endTime=duration-(reveal?1900:650);
+ let tip=null;
+ const u=ms/duration,v=Math.min(1,ms/endTime),progress=[v-(cuts.length?.15:.65)*Math.sin(v*2*Math.PI)/(2*Math.PI),v,1-(1-v)**2][$('pace').selectedIndex];
+ const target=timing(progress);
  ink.beginPath();
  while(completed<paths.length){
  let p=paths[completed];if(p.start+p.s>target)break;
- stroke(ink,p,p.s);completed++
+ ink.beginPath();ink.globalAlpha=p.opacity;ink.lineWidth=+$('width').value*Math.max(c.width,c.height)/1920/scale*p.weight;
+ stroke(ink,p,p.s);ink.stroke();completed++
  }
- ink.stroke();
+ ink.globalAlpha=1;
  const w=c.width,h=c.height,zoom=1+(+$('zoom').value/100)*u*u*(3-2*u);
  g.setTransform(zoom,0,0,zoom,w*(1-zoom)/2,h*(1-zoom)/2);
  g.drawImage(base,0,0);
  const p=paths[completed];
  if(p&&target>p.start){
  g.save();g.transform(scale,0,0,scale,ox,oy);
- g.lineWidth=ink.lineWidth;g.lineCap=g.lineJoin='round';g.strokeStyle='white';g.beginPath();stroke(g,p,target-p.start);g.stroke();g.restore()
+ g.globalAlpha=p.opacity;g.lineWidth=+$('width').value*Math.max(w,h)/1920/scale*p.weight;g.lineCap=g.lineJoin='round';g.strokeStyle='white';g.beginPath();tip=stroke(g,p,target-p.start);g.stroke();g.restore()
  }
  g.setTransform(1,0,0,1,0,0);
  const glow=+$('glow').value/100,trail=+$('trail').value/100*Math.min(1,(duration-ms)/650);
@@ -284,11 +375,39 @@ function draw(ms,force=false){
  }else{g.globalAlpha=.5;g.drawImage(halo,0,0,w,h)}
  g.restore()
  }
+ g.save();
+ g.translate(w/2,h/2);g.scale(zoom,zoom);g.translate(-w/2,-h/2);g.translate(ox,oy);g.scale(scale,scale);
+ const pixel=Math.max(w,h)/1920/scale;
+ function shine(x,y,r,alpha){
+ const gradient=g.createRadialGradient(x,y,0,x,y,r);
+ gradient.addColorStop(0,'rgba(255,255,255,'+alpha+')');gradient.addColorStop(.24,'rgba(255,255,255,'+alpha*.33+')');gradient.addColorStop(1,'rgba(255,255,255,0)');
+ g.fillStyle=gradient;g.fillRect(x-r,y-r,2*r,2*r)
+ }
+ if(source&&glow>0&&u>.65){
+ for(const [x,y] of lamps)shine(x,y,pixel*110,Math.min(1,(u-.65)*6)*Math.min(1,glow*2))
+ }
+ const intensity=Math.min(1,ms/180,(endTime-ms)/300);
+ if(tip&&intensity>0&&$('pen').checked){
+ const [x,y]=tip;
+ shine(x,y,24*pixel,.9*intensity);
+ g.fillStyle='white';g.globalAlpha=intensity;g.beginPath();g.arc(x,y,2.7*pixel,0,Math.PI*2);g.fill();
+ if($('sparks').checked)for(let j=0;j<12;j++){
+ const age=(ms/620+j*.618)%1,angle=j*2.4+ms*.0004;
+ g.globalAlpha=(1-age)*intensity;g.beginPath();
+ g.arc(x+Math.cos(angle)*age*32*pixel,y+(Math.sin(angle)*24-23)*age*pixel,(1.6-age)*pixel,0,Math.PI*2);g.fill()
+ }
+ }
+ if(reveal&&ms>endTime){
+ const t=Math.min(1,(ms-endTime)/1400);
+ g.globalAlpha=t*t*(3-2*t);g.drawImage(source,0,0,sw,sh)
+ }
+ g.restore()
 }
 function pause(){
  cancelAnimationFrame(raf);raf=0;$('play').ariaLabel='Odtwórz';$('play').innerHTML='<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4L20 12 7 20Z"/></svg>'
 }
 function play(from){
+ stopPicking();
  pause();if(from>=duration)from=0;
  draw(from,true);let start=performance.now()-from;
  $('play').ariaLabel='Pauza';$('play').innerHTML='<svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></svg>';
@@ -304,12 +423,13 @@ function refresh(run=false,rebuild=true){
  if(run&&paths.length)play(0);else draw(duration,true)
 }
 function labels(){
+ $('cv').textContent=$('clean').value+'%';
  for(const [id,out] of [['glow','gv'],['trail','tv'],['zoom','zv']])$(out).textContent=$(id).value+'%';
  duration=+$('duration').value*1000;seek.max=duration;$('end').textContent=clock(duration);
  $('wv').textContent=(+$('width').value).toFixed(1)+' px';$('dv').textContent=$('detail').value+'%'}
 $('play').onclick=()=>raf?pause():play(+seek.value);
 $('restart').onclick=()=>play(0);
-seek.oninput=()=>{pause();draw(+seek.value,true)};
+seek.oninput=()=>{stopPicking();pause();draw(+seek.value,true)};
 for(let id of ['width','glow','trail','zoom'])$(id).oninput=()=>{
  $('preset').selectedIndex=4;labels();pause();clearLink();
  draw(id==='trail'?duration*.63:duration,true)
@@ -327,7 +447,34 @@ $('detail').oninput=labels;$('detail').onchange=()=>{$('preset').selectedIndex=4
 $('order').onchange=()=>refresh(true,false);
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('stage').requestFullscreen();
 $('full').hidden=!document.fullscreenEnabled;
-$('stage').onclick=()=>{if(!busy)$('play').click()};
+let manualFormat=false;
+ $('format').addEventListener('change',()=>manualFormat=true);
+ function selectPoint(){
+ pause();clearLink();picking=true;$('focusMode').selectedIndex=1;
+ $('stage').classList.add('picking');$('stage').scrollIntoView({block:'center'});
+ draw(0,true);g.drawImage(source,ox,oy,sw*scale,sh*scale);
+ statusEl.textContent='Dotknij osoby lub obiektu, od którego zacząć rysunek.';
+ }
+ $('pick').onclick=selectPoint;
+ $('focusMode').onchange=()=>{
+ if($('focusMode').selectedIndex===1)return selectPoint();
+ fx=.5;fy=.55;refresh(true)
+ };
+ $('clean').oninput=labels;$('clean').onchange=()=>refresh();
+ for(let id of ['pen','sparks','ending'])$(id).onchange=()=>{
+ if(id==='sparks'&&$('sparks').checked)$('pen').checked=true;
+ refresh(true,false)
+ };
+ $('stage').onclick=e=>{
+ if(busy)return;
+ if(!picking){$('play').click();return}
+ const rect=c.getBoundingClientRect();
+ const fit=Math.min(rect.width/c.width,rect.height/c.height);
+ const x=((e.clientX-rect.left-rect.width/2)/fit+c.width/2-ox)/scale/sw;
+ const y=((e.clientY-rect.top-rect.height/2)/fit+c.height/2-oy)/scale/sh;
+ if(x>=0&&x<=1&&y>=0&&y<=1){fx=x;fy=y;refresh(true)}
+ };
+ 
 $('upload').onclick=()=>$('file').click();
 $('file').onchange=e=>{loadImage(e.target.files[0]);e.target.value=''};
 window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();loadImage(e.dataTransfer.files[0])};
@@ -337,10 +484,17 @@ async function loadImage(file){
  let id=++serial,url=URL.createObjectURL(file),img=new Image();
  try{
  img.src=url;await img.decode();if(id!==serial||busy)return;
- source=img;$('name').textContent=file.name;refresh(true)
+ source=img;fx=.5;fy=.55;$('focusMode').selectedIndex=0;$('photoTools').hidden=false;
+ if(!manualFormat)$('format').selectedIndex=img.height>img.width*1.12?1:img.width>img.height*1.12?0:4;
+ $('name').textContent=file.name;refresh(true)
  }catch{statusEl.textContent='Nie można odczytać obrazu. Spróbuj pliku JPG lub PNG.'}finally{URL.revokeObjectURL(url)}
 }
+function stopPicking(){
+ if(!picking)return;
+ picking=false;$('stage').classList.remove('picking');statusEl.textContent=''
+}
 function clearLink(){
+ stopPicking();
  statusEl.textContent='';if($('link').href)URL.revokeObjectURL($('link').href);
  $('link').removeAttribute('href');$('link').hidden=true;$('save').hidden=false
 }
@@ -405,7 +559,7 @@ async function record(){
  }finally{stream.getTracks().forEach(t=>t.stop());pause()}
 }
 $('save').onclick=async()=>{
- pause();busy=true;serial++;
+ stopPicking();pause();busy=true;serial++;
  let controls=document.querySelectorAll('button,input,select');controls.forEach(b=>b.disabled=true);
  try{
  let blob;try{blob=await encode()}catch{blob=await record()}
