@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
  header small{font-size:9px}strong{font-size:20px}#stage{border-radius:8px}
 }
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 2.2</strong><small>STUDIO ANIMACJI</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 2.3</strong><small>STUDIO ANIMACJI</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Górskie jezioro</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -88,8 +88,8 @@ input[type=checkbox]{width:18px;height:18px}
 </div>
 <label class="row spread" for="magic">Magiczny pył <output id="mv"></output></label>
 <input id="magic" type="range" min="0" max="100" value="82">
-<label class="row spread" for="tiles">Wypełnienie kafelków <output id="kv"></output></label>
-<input id="tiles" type="range" min="0" max="100" value="38">
+<label class="row spread" for="innerLight">Światło w konturach <output id="kv"></output></label>
+<input id="innerLight" type="range" min="0" max="100" value="48">
 <label for="preset">Styl rysunku</label>
 <select id="preset"><option>Świetlny ślad</option><option>Czysty kontur</option><option>Rycina</option><option>Neon</option><option disabled>Własny</option></select>
 <details><summary>Efekty i ruch</summary>
@@ -346,12 +346,47 @@ fog.width=fog.height=96;
 const brush=fog.getContext('2d'),mist=brush.createRadialGradient(48,48,0,48,48,48);
 for(const [r,a] of [[0,1],[.12,.7],[.4,.22],[1,0]])mist.addColorStop(r,'rgba(255,255,255,'+a+')');
 brush.fillStyle=mist;brush.fillRect(0,0,96,96);
-let dust=[],cells=[];
+// Only the vector strokes define the light mask. Flood from all four edges
+// to leave open regions dark, then diffuse light inward from the outlines.
+function buildInterior(){
+ const w=silver.width=c.width/2,h=silver.height=c.height/2,n=w*h;
+ const ctx=silver.getContext('2d');
+ ctx.setTransform(scale/2,0,0,scale/2,ox/2,oy/2);
+ ctx.lineWidth=3.6/scale;ctx.lineJoin=ctx.lineCap='round';ctx.strokeStyle='white';
+ ctx.beginPath();
+ for(const p of paths)if(p.priority<0)stroke(ctx,p,p.s);
+ ctx.stroke();ctx.setTransform(1,0,0,1,0,0);
+ const frame=ctx.getImageData(0,0,w,h),D=frame.data;
+ const mask=new Uint8Array(n),queue=new Int32Array(n),dist=new Float32Array(n);
+ let head=0,tail=0;
+ for(let i=0;i<n;i++){mask[i]=D[i*4+3]>55?1:0;dist[i]=mask[i]?0:10000}
+ function visit(i){if(!mask[i]){mask[i]=2;queue[tail++]=i}}
+ for(let x=0;x<w;x++){visit(x);visit(n-w+x)}
+ for(let y=0;y<h;y++){visit(y*w);visit(y*w+w-1)}
+ while(head<tail){
+ const i=queue[head++];
+ if(i>=w)visit(i-w);if(i<n-w)visit(i+w);
+ if(i%w)visit(i-1);if(i%w<w-1)visit(i+1)
+ }
+ for(let i=w+1;i<n-w-1;i++)
+ dist[i]=Math.min(dist[i],1+dist[i-w],1+dist[i-1],1.414+dist[i-w-1],1.414+dist[i-w+1]);
+ for(let i=n-w-2;i>w;i--)
+ dist[i]=Math.min(dist[i],1+dist[i+w],1+dist[i+1],1.414+dist[i+w+1],1.414+dist[i+w-1]);
+ const unit=Math.max(w,h)/960;
+ for(let i=0;i<n;i++){
+ const r=dist[i]/unit;
+ const inner=mask[i]===0?94*Math.exp(-r/14)+22*Math.exp(-r/50):0;
+ const value=inner+78*Math.exp(-r/3.6);
+ D[i*4]=D[i*4+1]=D[i*4+2]=value;D[i*4+3]=255
+ }
+ ctx.putImageData(frame,0,0)
+}
+let dust=[];
 function prepareMagic(){
  let seed=127;
  const rand=()=>((seed=seed*16807%2147483647)/2147483647);
- dust=[];cells=[];
- const w=c.width,h=c.height,size=Math.min(w,h)/14,seen=new Set();
+ dust=[];
+ buildInterior();
  const spacing=Math.max(2,lengthSum/5200);
  for(const p of paths){
  let j=1;
@@ -359,25 +394,8 @@ function prepareMagic(){
  while(j<p.points.length-1&&p.distance[j]<s)j++;
  const [a,b]=p.points[j-1],[x,y]=p.points[j],t=(s-p.distance[j-1])/(p.distance[j]-p.distance[j-1]||1);
  const X=ox+scale*(a+(x-a)*t),Y=oy+scale*(b+(y-b)*t);
- const col=Math.floor(X/size),row=Math.floor(Y/size),id=row*100+col;
- if(!seen.has(id)){
- seen.add(id);cells.push({x:col*size,y:row*size,size,rank:rand(),delay:rand()*.65})
- }
  dust.push({x:X,y:Y,s:p.start+s,r:rand(),phase:rand()*6.283})
  }
- }
- silver.width=w;silver.height=h;
- const ctx=silver.getContext('2d');
- if(source){
- ctx.drawImage(source,ox,oy,sw*scale,sh*scale);
- const frame=ctx.getImageData(0,0,w,h),D=frame.data;
- for(let i=0;i<D.length;i+=4){
- const l=8+.77*(.299*D[i]+.587*D[i+1]+.114*D[i+2]);
- D[i]=D[i+1]=D[i+2]=l
- }
- ctx.putImageData(frame,0,0)
- }else{
- const grad=ctx.createLinearGradient(0,0,0,h);grad.addColorStop(0,'#111');grad.addColorStop(.52,'#aaa');grad.addColorStop(1,'#111');ctx.fillStyle=grad;ctx.fillRect(0,0,w,h)
  }
 }
 function enchant(ms,target,endTime,zoom,visibility){
@@ -403,17 +421,13 @@ function enchant(ms,target,endTime,zoom,visibility){
  }
  }
  }
- const f=clamp((ms/endTime-.84)/.16),density=+$('tiles').value/100;
- if(f&&density&&visibility){
- for(const cell of cells){
- if(cell.rank>density)continue;
- const {x,y,size}=cell,t=ease((f-cell.delay)/.35);
- if(!t)continue;
- const inset=(1-t)*size*.5+k,side=size-2*inset;
- if(side<1)continue;
- g.globalAlpha=t*.75*visibility;g.drawImage(silver,x+inset,y+inset,side,side,x+inset,y+inset,side,side);
- g.globalAlpha=(.12+.7*Math.sin(t*Math.PI))*t*visibility;g.lineWidth=k;g.strokeRect(x+inset,y+inset,side,side)
- }
+ const level=+$('innerLight').value/100;
+ if(level&&ms>=endTime&&visibility){
+ const hold=$('ending').selectedIndex===2?duration*.08:650;
+ const t=clamp((ms-endTime)/hold);
+ const pulse=ease(t*1.65)*(.82+.18*Math.sin(Math.PI*t));
+ g.globalAlpha=pulse*level*visibility;
+ g.drawImage(silver,0,0,w,h)
  }
  g.restore();
 }
@@ -624,7 +638,7 @@ function refresh(run=false,rebuild=true){
 }
 function labels(){
  $('cv').textContent=$('clean').value+'%';
- for(const [id,out] of [['flow','fv'],['turn','rv'],['tiles','kv'],['magic','mv'],['glow','gv'],['trail','tv'],['zoom','zv']])$(out).textContent=$(id).value+'%';
+ for(const [id,out] of [['flow','fv'],['turn','rv'],['innerLight','kv'],['magic','mv'],['glow','gv'],['trail','tv'],['zoom','zv']])$(out).textContent=$(id).value+'%';
  duration=+$('duration').value*1000;seek.max=duration;$('end').textContent=clock(duration);
  $('wv').textContent=(+$('width').value).toFixed(1)+' px';$('dv').textContent=$('detail').value+'%'}
 $('play').onclick=()=>raf?pause():play(showingPoster?0:+seek.value);
@@ -661,9 +675,9 @@ let manualFormat=false;
  fx=.5;fy=.55;refresh(true)
  };
  $('clean').oninput=labels;$('clean').onchange=()=>refresh();
- for(let id of ['magic','tiles'])$(id).oninput=()=>{
+ for(let id of ['magic','innerLight'])$(id).oninput=()=>{
  pause();clearLink();labels();
- if(id==='tiles')showPoster();else{draw(duration*.45,true);showingPoster=true}
+ if(id==='innerLight')showPoster();else{draw(duration*.45,true);showingPoster=true}
  };
  $('previewEnd').onclick=()=>play(duration*.716);
  for(const id of ['flow','turn']){
