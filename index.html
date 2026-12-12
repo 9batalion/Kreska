@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
  header small{font-size:9px}strong{font-size:20px}#stage{border-radius:8px}
 }
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 2.4</strong><small>STUDIO ANIMACJI</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 2.5</strong><small>STUDIO ANIMACJI</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Górskie jezioro</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -82,6 +82,13 @@ input[type=checkbox]{width:18px;height:18px}
 <label class="row spread" for="clean">Redukcja detali tła <output id="cv"></output></label>
 <input id="clean" type="range" min="0" max="100" value="65">
 </div>
+<label for="shade">Wypełnienie</label>
+<select id="shade"><option>Bez cieniowania</option><option>Jasne partie</option><option>Cienie</option><option selected>Szkic ołówkiem</option></select>
+<div id="pencilTools">
+<label class="row spread" for="pressure">Nacisk ołówka <output id="pressureV"></output></label>
+<input id="pressure" type="range" min="0" max="100" value="65">
+<button id="previewPencil" style="width:100%;margin-top:12px">Odtwórz cieniowanie</button>
+</div>
 <label for="ending">Zakończenie</label>
 <select id="ending"><option>Gotowy rysunek</option><option id="photoEnd" disabled>Przejście do zdjęcia</option><option selected>Płynny sen</option></select>
 <div id="liquidPanel">
@@ -94,7 +101,7 @@ input[type=checkbox]{width:18px;height:18px}
 <label class="row spread" for="magic">Magiczny pył <output id="mv"></output></label>
 <input id="magic" type="range" min="0" max="100" value="82">
 <label class="row spread" for="innerLight">Światło w konturach <output id="kv"></output></label>
-<input id="innerLight" type="range" min="0" max="100" value="48">
+<input id="innerLight" type="range" min="0" max="100" value="30">
 <label for="preset">Styl rysunku</label>
 <select id="preset"><option>Świetlny ślad</option><option>Czysty kontur</option><option>Rycina</option><option>Neon</option><option disabled>Własny</option></select>
 <details><summary>Efekty i ruch</summary>
@@ -106,8 +113,6 @@ input[type=checkbox]{width:18px;height:18px}
 <input id="zoom" type="range" min="0" max="20" value="0">
 <label class="row"><input type="checkbox" id="pen" checked>Świetlny punkt</label>
 <label class="row"><input type="checkbox" id="sparks">Iskry przy punkcie</label>
-<label for="shade">Kreskowanie zdjęcia</label>
-<select id="shade"><option>Wyłączone</option><option>Jasne partie</option><option>Cienie</option></select>
 <label for="pace">Tempo rysowania</label>
 <select id="pace"><option>Płynny start i koniec</option><option>Stałe</option><option>Szybki początek</option></select>
 </details><details><summary>Linie i szczegóły</summary>
@@ -176,10 +181,10 @@ function trace(img){
  const i=y*w+x,mix=Math.min(.6,Math.max(0,(1-Math.hypot(x-fx*w,y-fy*h)/localRadius)*2.5));
  L[i]+=mix*(fine[i]-L[i])
  }
- detectLights(L,w,h);
+ detectLights(L,w,h);luminance=L;
  // Diagonal hatching uses luminance bands, independent of edge detection.
  const shade=$('shade').selectedIndex;
- if(shade){
+ if(shade===1||shade===2){
  const gap=Math.max(5,Math.round(Math.max(w,h)/125));
  for(let k=0;k<w+h;k+=gap){
  let start=-1;
@@ -283,9 +288,12 @@ function planPens(){
 }
 function advance(ms,endTime){
  for(const pen of pens){
- const v=clamp((ms-pen.delay)/(endTime-pen.delay));
+ const graphite=pen.outline&&pen.outline<pen.length;
+ const boundary=graphite?endTime*.69:endTime;
+ const v=clamp((ms-pen.delay)/(boundary-pen.delay));
  const progress=[v-(pens.length>1?.22:cuts.length?.15:.65)*Math.sin(v*2*Math.PI)/(2*Math.PI),v,1-(1-v)**2][$('pace').selectedIndex];
- const target=pen.target=v>=1?pen.length:pens.length===1?timing(progress):progress*pen.length;
+ const lines=graphite?pen.outline:pen.length;
+ const target=pen.target=ms>=endTime?pen.length:ms>=boundary?lines+(pen.length-lines)*(ms-boundary)/(endTime-boundary):pens.length===1?timing(progress):progress*lines;
  while(pen.done<pen.list.length){
  const p=pen.list[pen.done];if(p.start+p.s>target)break;
  ink.beginPath();ink.globalAlpha=p.opacity;ink.lineWidth=+$('width').value*Math.max(c.width,c.height)/1920/scale*p.weight;
@@ -382,6 +390,56 @@ for(const [r,a] of [[0,1],[.12,.7],[.4,.22],[1,0]])mist.addColorStop(r,'rgba(255
 brush.fillStyle=mist;brush.fillRect(0,0,96,96);
 // Only the vector strokes define the light mask. Flood from all four edges
 // to leave open regions dark, then diffuse light inward from the outlines.
+let luminance=null;
+function sketch(mask,dist,w,h){
+ if(!pens.length||$('shade').selectedIndex!==3||!+$('pressure').value)return;
+ const pressure=+$('pressure').value/100,unit=Math.max(w,h)/960,marks=[];
+ let seed=5943;
+ const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+ // Draw short, imperfect sweeps. Adjacent passes share a gentle curvature.
+ for(let layer=0;layer<2;layer++){
+ const angle=(layer?1.09:-.72),dx=Math.cos(angle),dy=Math.sin(angle);
+ const limit=Math.hypot(w,h),pitch=(layer?3.5:2.55)*unit;
+ for(let row=-limit;row<=limit;row+=pitch){
+ let pts=[],sum=0,maxLen=0;
+ const jitter=(rand()-.5)*pitch*.55;
+ function finish(){
+ if(pts.length>2){
+ const n=pts.length,mid=pts[n>>1],distance=[0];
+ if(rand()<.5)pts.reverse();
+ for(let i=1;i<n;i++)distance.push(distance[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+ const s=distance[n-1],opacity=Math.min(.85,pressure*(.37+rand()*.63)*sum/n);
+ const key=layer*10000+(mid[1]*.86+mid[0]*.32)*scale+rand()*12;
+ marks.push({points:pts,distance,s,key,opacity,weight:.35+rand()*.39,graphite:true})
+ }
+ pts=[];sum=0
+ }
+ for(let step=-limit*.5;step<limit*.5;step+=2.1*unit){
+ const across=row+jitter+unit*(1.9*Math.sin(step*.039/unit+row*.014/unit)+.29*(rand()-.5));
+ const x=w*.5+dx*step-dy*across,y=h*.5+dy*step+dx*across;
+ if(x<1||x>=w-1||y<1||y>=h-1){if(pts.length)finish();continue}
+ const idx=(y|0)*w+(x|0),r=dist[idx]/unit;
+ const closed=mask[idx]===0;
+ if(r<.9||(!closed&&r>12)){if(pts.length)finish();continue}
+ const X=(x*2-ox)/scale,Y=(y*2-oy)/scale;
+ if(source&&(X<0||Y<0||X>=sw||Y>=sh)){if(pts.length)finish();continue}
+ const dark=source?1-luminance[(Y|0)*sw+(X|0)]/255:.45+.32*Math.sin(x*.025+y*.013);
+ const shadow=closed?(.29+.61*dark+.28*Math.exp(-r/7)):(.54+.34*dark)*Math.exp(-r/5);
+ if(layer&&(!closed||dark<.53)||shadow<.11){if(pts.length)finish();continue}
+ if(!pts.length)maxLen=6+Math.floor(rand()*21);
+ pts.push([X,Y]);sum+=shadow*(layer?.74:1);
+ if(pts.length>=maxLen){finish();step+=unit*rand()*2}
+ }
+ finish()
+ }
+ }
+ marks.sort((a,b)=>a.key-b.key);
+ for(const pen of pens)pen.outline=pen.length;
+ for(const p of marks){
+ const pen=pens.reduce((a,b)=>a.length-a.outline<=b.length-b.outline?a:b);
+ p.start=pen.length;pen.length+=p.s;pen.list.push(p)
+ }
+}
 function buildInterior(){
  const w=silver.width=c.width/2,h=silver.height=c.height/2,n=w*h;
  const ctx=silver.getContext('2d');
@@ -413,7 +471,7 @@ function buildInterior(){
  const value=inner+78*Math.exp(-r/3.6);
  D[i*4]=D[i*4+1]=D[i*4+2]=value;D[i*4+3]=255
  }
- ctx.putImageData(frame,0,0)
+ ctx.putImageData(frame,0,0);sketch(mask,dist,w,h)
 }
 let dust=[];
 function prepareMagic(){
@@ -589,7 +647,7 @@ function draw(ms,force=false){
  const p=pen.list[pen.done],target=pen.target;
  if(p&&target>p.start){
  g.save();g.transform(scale,0,0,scale,ox,oy);
- g.globalAlpha=p.opacity;g.lineWidth=+$('width').value*Math.max(w,h)/1920/scale*p.weight;g.lineCap=g.lineJoin='round';g.strokeStyle='white';g.beginPath();tips.push(stroke(g,p,target-p.start));g.stroke();g.restore()
+ g.globalAlpha=p.opacity;g.lineWidth=+$('width').value*Math.max(w,h)/1920/scale*p.weight;g.lineCap=g.lineJoin='round';g.strokeStyle='white';g.beginPath();tips.push([stroke(g,p,target-p.start),p.graphite]);g.stroke();g.restore()
  }
  }
  g.setTransform(1,0,0,1,0,0);
@@ -605,7 +663,7 @@ function draw(ms,force=false){
  const span=Math.max(10,pen.length*Math.min(.024,520/(endTime-pen.delay)));
  for(let i=Math.min(pen.done,pen.list.length-1);i>=0;i--){
  let q=pen.list[i],age=Math.max(0,target-q.start-q.s)/span;
- if(age>=1)break;
+ if(age>=1)break;if(q.graphite)continue;
  light.globalAlpha=trail*(1-age);light.beginPath();stroke(light,q,target-q.start);light.stroke()
  }
  }
@@ -630,8 +688,9 @@ function draw(ms,force=false){
  for(const [x,y] of lamps)shine(x,y,pixel*110,Math.min(1,(u-.65)*6)*Math.min(1,glow*2))
  }
  const intensity=Math.min(1,ms/180,(endTime-ms)/300);
- if(intensity>0&&$('pen').checked)for(const tip of tips){
+ if(intensity>0&&$('pen').checked)for(const [tip,softTip] of tips){
  const [x,y]=tip;
+ if(softTip){shine(x,y,10*pixel,.48*intensity);continue}
  shine(x,y,30*pixel,.9*intensity);
  g.fillStyle='white';g.globalAlpha=intensity;g.beginPath();g.arc(x,y,2.7*pixel,0,Math.PI*2);g.fill();
  if($('sparks').checked)for(let j=0;j<12;j++){
@@ -670,6 +729,8 @@ function refresh(run=false,rebuild=true){
  if(run&&paths.length)play(0);else showPoster()
 }
 function labels(){
+ $('pressureV').textContent=$('pressure').value+'%';
+ $('pencilTools').hidden=$('shade').selectedIndex!==3;
  $('cv').textContent=$('clean').value+'%';
  for(const [id,out] of [['flow','fv'],['turn','rv'],['innerLight','kv'],['magic','mv'],['glow','gv'],['trail','tv'],['zoom','zv']])$(out).textContent=$(id).value+'%';
  duration=+$('duration').value*1000;seek.max=duration;$('end').textContent=clock(duration);
@@ -685,13 +746,16 @@ for(let id of ['width','glow','trail','zoom'])$(id).oninput=()=>{
  if(id==='trail')draw(duration*.45,true);else showPoster()
  };
  $('preset').onchange=()=>{
- const preset=[[28,65,0,2.1,0,51],[0,0,0,1.9,0,48],[0,0,0,1.4,1,65],[90,95,6,2.6,0,44]][$('preset').selectedIndex];
+ const preset=[[28,65,0,2.1,3,51],[0,0,0,1.9,0,48],[0,0,0,1.4,1,65],[90,95,6,2.6,0,44]][$('preset').selectedIndex];
  if(!preset)return;
  const [glow,trail,zoom,width,shade,detail]=preset;
  for(let [key,value] of Object.entries({glow,trail,zoom,width,detail}))$(key).value=value;
  $('shade').selectedIndex=shade;labels();refresh(true)
  };
- for(let id of ['format','crop','shade'])$(id).onchange=()=>{if(id==='shade')$('preset').selectedIndex=4;refresh(true)};
+ $('pressure').oninput=labels;
+ $('pressure').onchange=()=>refresh(false,false);
+ $('previewPencil').onclick=()=>play(drawingTime()*.68);
+ for(let id of ['format','crop','shade'])$(id).onchange=()=>{if(id==='shade')$('preset').selectedIndex=4;labels();refresh(true)};
  for(const id of ['pens','delay'])$(id).oninput=labels;
  for(let id of ['duration','pace','pens','delay'])$(id).onchange=()=>{labels();refresh(true,false)};
 $('detail').oninput=labels;$('detail').onchange=()=>{$('preset').selectedIndex=4;refresh()};
