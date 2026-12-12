@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
  header small{font-size:9px}strong{font-size:20px}#stage{border-radius:8px}
 }
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 3.0</strong><small>SZKIC OŁÓWKIEM</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 3.1</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Górskie jezioro</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -60,6 +60,13 @@ input[type=checkbox]{width:18px;height:18px}
 <button id="upload"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v6h18v-6"/></svg>Wybierz zdjęcie</button>
 <p>Możesz też przeciągnąć plik na stronę. Zdjęcie zostaje na Twoim urządzeniu.</p>
 <hr>
+<label for="styleMode">Styl rysunku</label>
+<select id="styleMode"><option value="line" selected>Ilustracja konturowa</option><option value="pencil">Szkic ołówkiem</option></select>
+<div id="lineTools">
+<label for="inputType">Materiał źródłowy</label>
+<select id="inputType"><option value="auto">Rozpoznaj automatycznie</option><option value="photo">Zdjęcie</option><option value="ink">Białe linie na czerni</option></select>
+<p id="lineHint"></p>
+</div>
 <label for="format">Format filmu</label>
 <select id="format">
 <option value="1920x1080">YouTube · Full HD 16:9</option>
@@ -92,7 +99,7 @@ input[type=checkbox]{width:18px;height:18px}
 <label class="row spread" for="detail">Liczba detali <output id="dv"></output></label>
 <input id="detail" type="range" min="0" max="100" value="51">
 <label class="row spread" for="width">Grubość konturu <output id="wv"></output></label>
-<input id="width" type="range" min="0.6" max="6" step=".1" value="1.8">
+<input id="width" type="range" min="0.6" max="6" step=".1" value="2.6">
 <label for="order">Kolejność rysowania</label>
 <select id="order"><option>Najpierw główny obiekt</option><option>Od środka</option><option>Od góry</option><option>Od lewej</option></select>
 </details><hr><button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></svg>Eksportuj film</button>
@@ -110,6 +117,8 @@ function add(points,priority){
  }
  if(s)paths.push({points,distance,s,priority:priority??-s});
 }
+const illustration=()=>$('styleMode').value==='line';
+let originalInk=false;
 function demo(){
  c.width=1600;c.height=900;scale=1;
  let seed=33;const rnd=()=>((seed=seed*16807%2147483647)/2147483647),sin=Math.sin;
@@ -120,6 +129,34 @@ function demo(){
  let contour=[];
  for(let x=185;x<1415;x+=2)contour.push([x,ridge(x)+rnd()*4]);
  add(contour,-2500);
+ if(illustration()){
+ paths.pop();add(curve(contour,5),-2500);
+ for(let i=0;i<24+Number($('detail').value);i++){
+ const x=260+rnd()*1080,side=ridge(x+20)>ridge(x-20)?1:-1;
+ const length=(15+rnd()**2*125)*(side<0?1:.6);
+ for(let k=0;k<(i%4?1:4);k++){
+ const a=x+k*5,b=ridge(a)+9+rnd()*10,line=[];
+ for(let j=0;j<length*(1-k*.19)&&b+j<597;j+=4){
+ const u=a+side*j*.69+5*sin(j*.069+i);
+ if(b+j<ridge(u)-2)break;
+ line.push([u,b+j])
+ }
+ if(line.length>2)add(curve(line,2))
+ }
+ }
+ for(const side of [-1,1]){
+ let bank=[];
+ for(let j=0;j<=210;j++){
+ const t=j/210;
+ bank.push([800+side*(590-490*Math.sin(t*2.25)+45*sin(20*t)+20*sin(t*31)),610+j])
+ }
+ add(bank,-350)
+ }
+ for(let i=0;i<38;i++){
+ const y=618+rnd()*164,x=733+rnd()*110;add([[x,y],[x+10+rnd()*65,y]])
+ }
+ return
+ }
  for(let i=0;i<230+Number($('detail').value)*9;i++){
  let x=236+rnd()*1128,y=ridge(x)+6,dir=ridge(x+14)>ridge(x-14)?1:-1;
  let line=[],n=3+Math.pow(rnd(),3)*(dir>0?24:60);
@@ -134,6 +171,31 @@ function demo(){
  for(let i=0;i<340;i++){let t=rnd(),x=800+(rnd()-.5)*(1270-890*t),y=625+t*t*192;add([[x,y],[x+5+rnd()*90*(1-t),y+rnd()*2]])}
  for(let i=0;i<55;i++){let x=350+rnd()*900,y=96+rnd()*215;if(y<ridge(x)-40)add([[x,y],[x+1,y+1]])}
 }
+// Thin bright strokes to a single centerline, preserving endpoints and junctions.
+function thin(mask,w,h){
+ const around=[-w,1-w,1,w+1,w,w-1,-1,-w-1];
+ const active=[],remove=[];
+ for(let i=w;i<mask.length-w;i++)if(mask[i])active.push(i);
+ for(let pass=0;pass<64;pass++){
+ let changed=false;
+ for(let half=0;half<2;half++){
+ for(const i of active){
+ if(!mask[i])continue;
+ const n=mask[i-w],e=mask[i+1],s=mask[i+w],a=mask[i-1];
+ if(half?n*a*(e+s):e*s*(n+a))continue;
+ let count=0,runs=0,last=mask[i-w-1];
+ for(const d of around){
+ const next=mask[i+d];count+=next;if(next&&!last)runs++;last=next
+ }
+ if(count>=2&&count<=6&&runs===1)remove.push(i)
+ }
+ if(remove.length)changed=true;
+ for(const i of remove)mask[i]=0;
+ remove.length=0
+ }
+ if(!changed)break
+ }
+}
 function trace(img){
  const a=document.createElement('canvas'),ctx=a.getContext('2d'),k=Math.min(1.8,Math.max(...$('format').value.split('x').map(Number))*.75/Math.max(img.width,img.height));
  const w=a.width=Math.max(2,Math.round(img.width*k)),h=a.height=Math.max(2,Math.round(img.height*k)),n=w*h;
@@ -142,16 +204,26 @@ function trace(img){
  const rgba=ctx.getImageData(0,0,w,h).data,L=new Float32Array(n),tmp=new Float32Array(n),mag=new Float32Array(n),dir=new Int32Array(n),edge=new Uint8Array(n);
  for(let i=0;i<n;i++)L[i]=.299*rgba[i*4]+.587*rgba[i*4+1]+.114*rgba[i*4+2];
  const d=+$('detail').value;
- let fine;for(let j=0;j<(d<35?24:d<75?16:6);j++){
+ const line=illustration();
+ let dark=0,light=0;
+ if(line)for(let i=0;i<n;i+=7){if(L[i]<28)dark++;if(L[i]>110)light++}
+ originalInk=line&&($('inputType').value==='ink'||($('inputType').value==='auto'&&dark>n*.78/7&&light>n*.002/7));
+ const focus=$('focusMode').selectedIndex!==2;
+ const localRadius=Math.min(w,h)*.135;
+ let threshold=0;
+ if(originalInk){
+ luminance=null;
+ for(let i=w;i<n-w;i++)if(i%w>0&&i%w<w-1&&L[i]>105-d*.95)edge[i]=1;
+ thin(edge,w,h)
+ }else{
+ let fine;for(let j=0;j<(line?Math.round(6+43*(1-d/100)):d<35?24:d<75?16:6);j++){
  for(let i=1;i<n-1;i++)tmp[i]=(L[i-1]+2*L[i]+L[i+1])/4;
  for(let i=w;i<n-w;i++)L[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])/4
  if(j===0)fine=L.slice()
  }
- const focus=$('focusMode').selectedIndex!==2;
- const localRadius=Math.min(w,h)*.135;
  if(focus)for(let y=Math.max(0,Math.floor(fy*h-localRadius));y<Math.min(h,fy*h+localRadius);y++)
  for(let x=Math.max(0,Math.floor(fx*w-localRadius));x<Math.min(w,fx*w+localRadius);x++){
- const i=y*w+x,mix=Math.min(.26,Math.max(0,(1-Math.hypot(x-fx*w,y-fy*h)/localRadius)*2.5));
+ const i=y*w+x,mix=Math.min(line?.23:.26,Math.max(0,(1-Math.hypot(x-fx*w,y-fy*h)/localRadius)*2.5));
  L[i]+=mix*(fine[i]-L[i])
  }
  luminance=L;
@@ -162,8 +234,9 @@ function trace(img){
  mag[i]=Math.hypot(x,y);peak=Math.max(peak,mag[i]);
  dir[i]=Math.abs(x)>2.414*Math.abs(y)?1:Math.abs(y)>2.414*Math.abs(x)?w:x*y>0?w+1:w-1
  }
- const threshold=Math.min(peak*.5,2+37*(1-d/100)**2);
+ threshold=Math.min(peak*.5,2+37*(1-d/100)**2);
  for(let i=2*w;i<n-2*w;i++)if(mag[i]>threshold*.46&&mag[i]>=mag[i-dir[i]]&&mag[i]>mag[i+dir[i]])edge[i]=1;
+ }
  const neighbors=[1,-1,w,-w,w+1,w-1,-w+1,-w-1];
  function walk(i){
  let points=[],prev=0;
@@ -185,12 +258,67 @@ function trace(img){
  let p=walk(i).reverse().concat([[i%w,Math.floor(i/w)]],walk(i));
  const bg=background(i%w,Math.floor(i/w));
  // Let the pencil describe small textures rather than outlining every spot.
+ if(originalInk){
+ if(p.length>=Math.max(3,10-d*.10))add(curve(p,p.length>26?3:2));
+ continue
+ }
+ if(line){
+ const min=(68-.59*d)*(1+bg*.66)*(precise?.32:1);
+ if(p.length<min)continue;
+ const span=Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1]);
+ if(span<p.length*.38&&p.length<min*2.9)continue;
+ add(curve(p,Math.max(2,Math.round((precise?3:7)+bg*5+(51-d)*.05))));
+ continue
+ }
  const minLength=(62-.54*d)*(1+bg*1.65)*(precise?.39:1);
  if(p.length<minLength)continue;
  const chord=Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1]);
  if(chord<p.length*.32&&p.length<minLength*3.2)continue;
  if(!precise&&mag[i]<threshold*(1+bg*.48)&&p.length<60)continue;
  add(curve(p,precise?3:Math.round(3+(100-d)*.035+bg*4)))
+ }
+}
+// Connect short gaps only when both tangents point across the gap.
+function joinLines(){
+ const ends=[],cells=new Map(),radius=originalInk?3:12;
+ const key=(x,y)=>Math.floor(x/radius)+','+Math.floor(y/radius);
+ const pairs=[];
+ for(const p of paths){
+ const a=p.points;
+ for(const reverse of [false,true]){
+ const [x,y]=reverse?a.at(-1):a[0];
+ const [u,v]=reverse?a.at(-Math.min(a.length,6)):a[Math.min(a.length-1,5)];
+ const len=Math.hypot(x-u,y-v)||1;
+ const tip={p,x,y,reverse,dx:(x-u)/len,dy:(y-v)/len};
+ for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)
+ for(const b of cells.get(key(x+i*radius,y+j*radius))||[]){
+ const X=b.x-x,Y=b.y-y,d=Math.hypot(X,Y);
+ if(b.p===p||d>radius||!d)continue;
+ const left=(X*tip.dx+Y*tip.dy)/d,right=-(X*b.dx+Y*b.dy)/d;
+ if(Math.min(left,right)>(d<4?.1:.64))pairs.push({tip,b,cost:d+6*(2-left-right)})
+ }
+ const k=key(x,y);if(!cells.has(k))cells.set(k,[]);
+ cells.get(k).push(tip);ends.push(tip)
+ }
+ }
+ for(const {tip,b} of pairs.sort((a,b)=>a.cost-b.cost)){
+ if(tip.link||b.link)continue;
+ tip.link=b;b.link=tip
+ }
+ const opposite=new Map();
+ for(let i=0;i<ends.length;i++)opposite.set(ends[i],ends[i^1]);
+ const done=new Set();paths=[];
+ for(let e of [...ends.filter(e=>!e.link),...ends]){
+ if(done.has(e.p))continue;
+ const line=[];
+ while(e&&!done.has(e.p)){
+ done.add(e.p);
+ const a=e.p.points;
+ for(let j=0;j<a.length;j++)line.push(a[e.reverse?a.length-1-j:j]);
+ e=opposite.get(e).link
+ }
+ if(e)line.push(line[0]);
+ add(line)
  }
 }
 let fx=.5,fy=.55,sw=0,sh=0,picking=false,cuts=[];
@@ -259,6 +387,10 @@ function arrange(){
  p.phase=shade?4:near?(p.s>sw*.105?0:1):(p.s>sw*.06?2:3);
  p.weight=source?(shade?.48:(.74+.58*Math.min(1,p.s/115))*(1-.46*bg)):1;
  p.opacity=source?(.53+.45*Math.min(1,p.s/165))*(1-.38*bg):.82;
+ if(illustration()){
+ p.weight=.75+.25*Math.min(1,p.s/86);
+ p.opacity=.91+.09*Math.min(1,p.s/90)
+ }
  p.key=[p.priority,Math.hypot(x-(c.width/2-ox)/scale,y-(c.height/2-oy)/scale),y,x][order]
  }
  paths.sort((a,b)=>(staged?a.phase-b.phase:0)||a.key-b.key);
@@ -277,7 +409,7 @@ function arrange(){
  for(let i=0;i<paths.length;i++){
  const p=paths[i];p.start=lengthSum;lengthSum+=p.s;
  if(staged&&p.phase!==paths[i+1]?.phase){
- total+=[3,3,4,2,1.5][p.phase];cuts.push([total,lengthSum])
+ total+=illustration()?lengthSum-(cuts.at(-1)?.[1]||0):[3,3,4,2,1.5][p.phase];cuts.push([total,lengthSum])
  }
  }
  for(const cut of cuts)cut[0]/=total;planPens()
@@ -330,12 +462,12 @@ let luminance=null;
 function pencilStroke(ctx,p,t){
  const a=p.points,D=p.distance,width=ctx.lineWidth,alpha=ctx.globalAlpha;
  // Build up pressure towards the middle and lift before the next stroke.
- const groups=p.graphite?3:Math.min(48,Math.max(1,Math.ceil(p.s/9)));
+ const groups=illustration()?1:p.graphite?3:Math.min(48,Math.max(1,Math.ceil(p.s/9)));
  let j=1,x=a[0][0],y=a[0][1];
  for(let k=0;k<groups&&k*p.s/groups<t;k++){
  const end=Math.min(t,(k+1)*p.s/groups);
  const m=(k+.5)/groups,q=.54+.46*Math.pow(Math.sin(Math.PI*m),.62);
- ctx.lineWidth=width*q;ctx.globalAlpha=alpha*q*(.91+.09*Math.sin(1.7*k+a[0][0]));
+ ctx.lineWidth=width*q;ctx.globalAlpha=illustration()?alpha:alpha*q*(.91+.09*Math.sin(1.7*k+a[0][0]));
  ctx.beginPath();ctx.moveTo(x,y);
  while(j<a.length&&D[j]<=end){[x,y]=a[j++];ctx.lineTo(x,y)}
  if(j<a.length){
@@ -435,13 +567,31 @@ function play(from){
 }
 function refresh(run=false,rebuild=true){
  pause();clearLink();
- if(rebuild){paths=[];source?trace(source):demo();setup()}
- arrange();sketch();$('size').textContent=c.width+' × '+c.height+' · 30 FPS';
+ if(rebuild){paths=[];source?trace(source):demo();if(source&&illustration())joinLines();setup()}
+ arrange();
+ if(!illustration())sketch();
+ $('inputType').disabled=!source||busy;
+ $('lineHint').textContent=!source?'Długie białe kontury i oszczędne detale na czarnym tle.':originalInk?'Rysunek · pojedyncza kreska wzdłuż każdej linii.':'Zdjęcie · zmniejsz liczbę detali, aby uprościć kontury.';
+ $('size').textContent=c.width+' × '+c.height+' · 30 FPS';
  statusEl.textContent=paths.length?'':'Brak wyraźnych krawędzi. Zwiększ szczegółowość lub wybierz inne zdjęcie.';
  $('save').disabled=$('play').disabled=$('restart').disabled=!paths.length;
  if(run&&paths.length)play(0);else showPoster()
 }
+const settings={line:{width:2.6,detail:51},pencil:{width:1.8,detail:51}};
+let previousStyle='line';
+$('styleMode').onchange=()=>{
+ for(const id of ['width','detail']){
+ settings[previousStyle][id]=$(id).value;
+ $(id).value=settings[$('styleMode').value][id]
+ }
+ previousStyle=$('styleMode').value;
+ labels();refresh()
+};
+$('inputType').onchange=()=>refresh();
 function labels(){
+ $('lineTools').hidden=!illustration();$('pencilTools').hidden=illustration();
+ $('inputType').disabled=!source||busy;
+
  $('pressureV').textContent=$('pressure').value+'%';
  $('delay').disabled=+$('pens').value===1; $('previewPencil').disabled=!(+$('pressure').value)&&!busy;
  $('cv').textContent=$('clean').value+'%';
