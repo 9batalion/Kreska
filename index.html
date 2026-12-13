@@ -51,7 +51,7 @@ input[type=checkbox]{width:18px;height:18px}
 #markFace,#pickerTools button{margin-top:10px;width:100%}
 #applyFace{background:var(--lime);color:#111}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 4.2</strong><small>STUDIO RYSUNKU</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 4.3</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -569,16 +569,68 @@ function portraitFields(L,rgba){
  const median=arr=>arr.sort((a,b)=>a-b)[arr.length>>1];
  const r=median(warm),b0=median(cool),mid=median(light),hi=light[Math.floor(light.length*.94)];
  const chroma=Math.min(1,Math.hypot(r,b0)/17);
+ // In deep shadows compare small patches with the central hair sample.
+ // Chroma still separates a defocused background from near-black strands.
+ const crown=[],green=[],blue=[];
+ for(let b=-.74;b<-.58;b+=.012)for(let a=-.12;a<.12;a+=.012){
+ const x=Math.round(cx+d*(cos*a+sin*b)),y=Math.round(cy+d*(cos*b-sin*a));
+ if(x<0||x>=sw||y<0||y>=sh)continue;
+ const i=y*sw+x,k=4*i;
+ crown.push(L[i]);green.push(rgba[k+1]-rgba[k]);blue.push(rgba[k+1]-rgba[k+2])
+ }
+ const base=median(crown)??255,g=median(green),z=median(blue);
+ const dark=clamp(Math.hypot(g,z)/2)*clamp((mid*.42-base)/(mid*.28+1))*clamp((45-base)/23);
+ const step=Math.max(1,Math.round(d*.012));
+ function hairAffinity(x,y){
+ let gr=0,gb=0,l=0,n=0;
+ for(let j=y-step;j<=y+step;j+=step)for(let h=x-step;h<=x+step;h+=step){
+ if(j<0||j>=sh||h<0||h>=sw)continue;
+ const i=j*sw+h,k=4*i;
+ gr+=rgba[k+1]-rgba[k];gb+=rgba[k+1]-rgba[k+2];l+=L[i];n++
+ }
+ const delta=Math.hypot(Math.max(0,gr/n-g)*1.12,gb/n-z);
+ return clamp(1.62-delta/5.5)*clamp(1.9-(l/n-base)/(base+21))
+ }
+ // Trace outwards from the crown. Stop at a sustained colour change,
+ // keeping highlights inside and separate dark patches outside.
+ const N=180,limit=new Float32Array(N);
+ let offset=0;
+ if(dark)for(let pass=0;pass<2;pass++){
+ if(pass)offset=Math.max(-.14,Math.min(.14,(limit[0]-limit[N/2])* .5));
+ for(let k=0;k<N;k++){
+ limit[k]=0;
+ const angle=k*2*Math.PI/N,dx=Math.cos(angle),dy=Math.sin(angle);
+ let loss=0;
+ for(let j=6;j<=95;j++){
+ const t=j*.01,a=offset+t*dx,b=t*dy-.68;
+ const x=Math.round(cx+d*(cos*a+sin*b)),y=Math.round(cy+d*(cos*b-sin*a));
+ if(x<0||x>=sw||y<0||y>=sh)break;
+ const affinity=Math.max(hairAffinity(x,y),b>-.60?clamp((rgba[4*(y*sw+x)]-rgba[4*(y*sw+x)+1]-1)/5):0);
+ loss=Math.max(0,loss+(.58-affinity));
+ if(loss>2.65){limit[k]=t-.045;break}
+ limit[k]=t
+ }
+ }
+ }
+ function connected(a,b){
+ a-=offset;
+ const pos=N*(1+Math.atan2(b+.68,a)/(2*Math.PI)),k=Math.floor(pos);
+ let radius=0;
+ for(let j=-8;j<=8;j++)radius+=(9-Math.abs(j))*limit[(k+j)%N]/81;
+ return clamp(.5+(radius-Math.hypot(a,b+.68))*22)
+ }
  for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
  const i=y*sw+x,u=(x-cx)/d,v0=(y-cy)/d;
  const a=Math.abs(cos*u-sin*v0),b=cos*v0+sin*u;
  const silhouette=b<.72&&a<.71?edge(x,y):0;
- const head=silhouette*clamp((b+.8)*4);
+ const check=dark*clamp((mid*.47-L[i])/(.18*mid+2))*clamp((.05-b)*8);
+ const support=check&&a<.71?1-check*(1-connected(cos*u-sin*v0,b)):1;
+ const head=silhouette*clamp((b+.8)*4)*support;
  const figure=clamp((1.35-u*u*.61-(v0-1.91)*(v0-1.91)*.19)*1.8)*clamp((v0-.14)*4);
  if(!head&&!figure&&(a>.69||b< -1.11||b>.18))continue;
  const v=L[i],l=clamp((mid-v)/(mid*.51+10));
  const scalp=clamp(5*(1-2.36*a*a-3.21*(b+.535)*(b+.535)))*clamp((mid*.40-v)/(.10*mid+2));
- const cap=Math.max(scalp,silhouette)*clamp((-b-.18)*8)*clamp(.015+1.3*l+clamp((-b-.47)*7)*.63);
+ const cap=support*Math.max(scalp,silhouette)*clamp((-b-.18)*8)*clamp(.015+1.3*l+clamp((-b-.47)*7)*.63);
  const ratio=(v+55)/(mid+55);
  const dr=rgba[4*i]-v-r*ratio,db=rgba[4*i+2]-v-b0*ratio;
  const match=clamp(1.17-(dr*dr+db*db)/276)*clamp((v/(mid+1)-.18)*3)*chroma;
