@@ -48,23 +48,40 @@ input[type=checkbox]{width:18px;height:18px}
  select{font-size:16px;max-width:100%}select+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  header small{font-size:9px}strong{font-size:20px}#stage{border-radius:8px}
 }
+#markFace,#pickerTools button{margin-top:10px;width:100%}
+#applyFace{background:var(--lime);color:#111}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 4.0</strong><small>STUDIO RYSUNKU</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 4.1</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
 <div id="bar" class="row"><button id="restart" aria-label="Od początku"><svg viewBox="0 0 24 24"><path d="M4 10A8.5 8.5 0 1 1 5 17M4 4v6h6"/></svg></button><button id="play" aria-label="Odtwórz"></button><time id="now"></time><input type="range" min="0" max="15000" step="1" id="seek" aria-label="Czas w milisekundach"><time id="end">00:15</time><button id="full" aria-label="Pełny ekran"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
-<p id="status" role="status"></p></section>
+<p id="status" role="status"></p><div id="pickerTools" hidden>
+<label class="row spread" for="diameter">Szerokość twarzy <output id="diameterV"></output></label>
+<input id="diameter" type="range" min="4" max="120" value="25">
+<div class="row"><button id="cancelFace" type="button">Anuluj</button><button id="applyFace" type="button">Zastosuj</button></div>
+</div>
+</section>
 <aside><h1>Narysuj zdjęcie</h1>
 <input hidden id="file" type="file" accept="image/*">
 <button id="upload"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v6h18v-6"/></svg>Wybierz zdjęcie</button>
 <p>Możesz też przeciągnąć plik na stronę. Zdjęcie zostaje na Twoim urządzeniu.</p>
 <hr>
 <label for="styleMode">Styl rysunku</label>
-<select id="styleMode"><option value="atelier" selected>Szkic architektoniczny</option><option value="line">Ilustracja konturowa</option><option value="pencil">Szkic ołówkiem</option></select>
+<select id="styleMode"><option value="atelier" selected>Szkic na papierze</option><option value="line">Ilustracja konturowa</option><option value="pencil">Szkic ołówkiem</option></select>
 <div id="atelierTools">
 <label for="lead">Technika</label>
 <select id="lead"><option value="graphite">Grafit na papierze</option><option value="ink">Cienkopis na bieli</option></select>
+<div id="portraitTools" hidden>
+<label for="portraitMode">Rysowanie twarzy</label>
+<select id="portraitMode"><option value="auto">Automatyczne</option><option value="manual">Wskaż twarz</option><option value="off">Wyłączone</option></select>
+<p id="faceHint" role="status"></p>
+<div id="toneTools" hidden>
+<label class="row spread" for="portraitTone">Nacisk w portrecie <output id="toneV"></output></label>
+<input id="portraitTone" type="range" min="50" max="150" step="5" value="100">
+</div>
+<button id="markFace"  type="button" hidden>Popraw zaznaczenie</button>
+</div>
 <label class="row spread" for="guides">Linie konstrukcyjne <output id="guideV"></output></label>
 <input id="guides" type="range" min="0" max="100" value="65">
 <label class="row spread" for="angle">Kąt kreskowania <output id="angleV"></output></label>
@@ -272,6 +289,359 @@ function pavilion(){
  return a
 }
 // Compare shadows with the surrounding paper or scene at two spatial scales.
+/* LBP data converted from opencv/opencv 3.4.10, data/lbpcascades/lbpcascade_frontalface.xml
+By downloading, copying, installing or using the software you agree to this license.
+If you do not agree to this license, do not download, install,
+copy or use the software.
+
+
+                          License Agreement
+               For Open Source Computer Vision Library
+                       (3-clause BSD License)
+
+Copyright (C) 2000-2020, Intel Corporation, all rights reserved.
+Copyright (C) 2009-2011, Willow Garage Inc., all rights reserved.
+Copyright (C) 2009-2016, NVIDIA Corporation, all rights reserved.
+Copyright (C) 2010-2013, Advanced Micro Devices, Inc., all rights reserved.
+Copyright (C) 2015-2016, OpenCV Foundation, all rights reserved.
+Copyright (C) 2015-2016, Itseez Inc., all rights reserved.
+Copyright (C) 2019-2020, Xperience AI, all rights reserved.
+Third party copyrights are property of their respective owners.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+  * Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+
+  * Neither the names of the copyright holders nor the names of the contributors
+    may be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+This software is provided by the copyright holders and contributors "as is" and
+any express or implied warranties, including, but not limited to, the implied
+warranties of merchantability and fitness for a particular purpose are disclaimed.
+In no event shall copyright holders or contributors be liable for any direct,
+indirect, incidental, special, exemplary, or consequential damages
+(including, but not limited to, procurement of substitute goods or services;
+loss of use, data, or profits; or business interruption) however caused
+and on any theory of liability, whether in contract, strict liability,
+or tort (including negligence or otherwise) arising in any way out of
+the use of this software, even if advised of the possibility of such damage.
+
+
+*/
+const faceStages=[[-0.7520892,[6,5,4,3,-67130709,-21569,-1426120013,-1275125205,-21585,-16385,587145899,-24005,-0.654321,0.8888889],[1,7,4,4,-163512766,-769593758,-10027009,-262145,-514457854,-193593353,-524289,-1,-0.7739216,0.7278634],[0,0,6,3,-363936790,-893203669,-1337948010,-136907894,1088782736,-134217726,-741544961,-1590337,-0.7068563,0.6761534]],[-0.4872078,[11,5,3,3,2147483647,1946124287,-536870913,2147450879,738132490,1061101567,243204619,2147446655,-0.8083736,0.7685696],[2,3,4,4,2147483647,263176079,1879048191,254749487,1879048191,-134252545,-268435457,801111999,-0.769841,0.6592916],[13,7,3,5,-98110272,1610939566,-285484400,-850010381,-189334372,-1671954433,-571026695,-262145,-0.7506559,0.5444606],[6,6,4,4,-798690576,-131075,1095771153,-237144073,-65569,-1,-216727745,-69206049,-0.777599,0.5465462]],[-1.1592329,[6,6,4,2,-21585,-20549,-100818262,-738254174,-20561,-36865,-151016790,-134238549,-0.5601883,0.7743113],[1,3,3,1,-286003217,183435247,-268994614,-421330945,-402686081,1090387966,-286785545,-402653185,-0.6124526,0.6978128],[3,1,7,3,-50347012,970882927,-50463492,-1253377,-134218251,-50364513,-33619992,-172490753,-0.6114497,0.6537628],[0,12,8,4,-273,-135266321,1877977738,-2088243418,-134217987,2146926575,-18910642,1095231247,-0.6854078,0.5403239]],[-0.7562356,[12,2,4,1,-1273,1870659519,-20971602,-67633153,-134250731,2004875127,-250,-150995969,-0.4051095,0.7584034],[4,6,2,5,-868162224,-76810262,-4262145,-257,1465211989,-268959873,-2656269,-524289,-0.7388163,0.5340843],[8,5,3,2,-12817,-49,-541103378,-152950,-38993,-20481,-1153876,-72478976,-0.6582944,0.5339497],[15,13,3,2,-269484161,-452984961,-319816180,-1594032130,-2111,-990117891,-488975296,-520947741,-0.5981324,0.5323505],[7,9,5,1,557787431,670265215,-1342193665,-1075892225,1998528318,1056964607,-33570977,-1,-0.6498788,0.4913351]],[-0.8085358,[9,0,5,3,-536873708,880195381,-16842788,-20971521,-176687276,-168427659,-16777260,-33554626,-0.5278196,0.6946372],[0,11,3,4,-1,-62981529,-1090591130,805330978,-8388827,-41945787,-39577,-531118985,-0.5206505,0.632992],[12,7,3,4,-725287348,1347747543,-852489,-16809993,1489881036,-167903241,-1,-1,-0.7516061,0.4232024],[6,5,2,3,-32777,1006582562,-65,935312171,-8388609,-1078198273,-1,733886267,-0.7639314,0.4123569],[2,17,3,2,-85474705,2138828511,-1036436754,817625855,1123369029,-58796809,-1013468481,-194513409,-0.5123769,0.5791835]],[-0.5549971,[6,3,4,4,-17409,-20481,-268457797,-134239493,-17473,-1,-21829,-21846,-0.3763174,0.7298234],[0,4,3,3,-805310737,-2098262358,-269504725,682502698,2147483519,1740574719,-1090519233,-268472385,-0.5352766,0.565948],[9,2,2,6,-67109678,-6145,-8,-87884584,-20481,-1073762305,-50856216,-16849696,-0.5678374,0.496148],[15,6,3,2,-138428633,1002418167,-1359008245,-1908670465,-1346685918,910098423,-1359010520,-1346371657,-0.5706263,0.4572288],[0,14,4,3,-89138513,-4196353,1256531674,-1330665426,1216308261,-36190633,33498198,-151796633,-0.5344602,0.4672054]],[-0.877646,[13,6,2,5,1073769576,206601725,-34013449,-33554433,-789514004,-101384321,-690225153,-264193,-0.7700348,0.5943941],[4,0,2,3,-1432340997,-823623681,-49153,-34291724,-269484035,-1342767105,-1078198273,-1277955,-0.5043669,0.6151274],[4,8,4,3,-1067385040,-195758209,-436748425,-134217731,-50855988,-129,-1,-1,-0.6808041,0.4667326],[15,0,2,2,832534325,-34111555,-26050561,-423659521,-268468364,2105014143,-2114244,-17367185,-0.4927591,0.5401886],[11,3,2,2,-1089439888,-1080524865,2143059967,-1114121,-1140949004,-3,-2361356,-739516,-0.6445107,0.4227822]],[-1.1139288,[7,4,2,3,-1074071553,-1074003969,-1,-1280135430,-5324817,-1,-335548482,582134442,-0.5307557,0.625818],[12,10,3,2,-706937396,-705364068,-540016724,-570495027,-570630659,-587857963,-33628164,-35848193,-0.5227634,0.5049746],[2,0,2,3,-2035630093,42119158,-268503053,-1671444,261017599,1325432815,1954394111,-805306449,-0.4983573,0.5106441],[13,18,2,2,-282529488,-1558073088,1426018736,-170526448,-546832487,-5113037,-34243375,-570427929,-0.4990861,0.5060507],[11,17,1,1,1016332500,-606301707,915094269,-1080086049,-1837027144,-1361600280,2147318747,1067975613,-0.5695009,0.4460467],[7,0,3,7,-656420166,-15413034,-141599534,-603435836,1505950458,-787556946,-79823438,-1326199134,-0.6590405,0.3616425]],[-0.8243626,[3,7,2,4,-901591776,-201916417,-262,-67371009,-143312112,-524289,-41943178,-1,-0.4972777,0.6027074],[14,0,2,2,-4507851,-411340929,-268437513,-67502145,-17350859,-32901,-71344315,-29377,-0.4383159,0.5966237],[10,5,3,3,-75894785,-117379438,-239063587,-12538500,1485072126,2076233213,2123118847,801906927,-0.6386105,0.3978],[2,1,2,2,-823480413,786628589,-16876049,-1364262914,242165211,1315930109,-696268833,-455082829,-0.5512794,0.428208],[10,10,1,1,-521411968,6746762,-1396236286,-2038436114,-185612509,57669627,-143132877,-1041235973,-0.6418755,0.3549866],[15,17,2,2,-478153869,1076028979,-1645895615,1365298272,-557859073,-339771473,1442574528,-1058802061,-0.4841901,0.4668019],[6,5,2,5,-246350404,-1650402048,-1610612745,-788400696,1467604861,-2787397,1476263935,-4481349,-0.5855734,0.3879136]],[-1.2237116,[14,2,3,2,-24819,1572863935,-16809993,-67108865,2146778388,1433927541,-268608444,-34865205,-0.2518477,0.7088654],[12,3,1,3,-1841359,-134271049,-32769,-5767369,-1116675,-2185,-8231,-33603327,-0.4303432,0.5283288],[3,0,2,2,-1359507589,-1360593090,-1073778729,-269553812,-809512977,1744707583,-41959433,-134758978,-0.4259554,0.5440809],[4,7,5,2,729753407,-134270989,-1140907329,-235200777,658456383,2147467263,-1140900929,-16385,-0.5605589,0.4220733],[17,12,2,2,-310380553,-420675595,-193005472,-353568129,1205338070,-990380036,887604324,-420544526,-0.5192657,0.4399855],[1,14,4,3,-1427119361,1978920959,-287119734,-487068946,114759245,-540578051,-707510259,-671660453,-0.5013077,0.4570255],[10,10,1,2,-738463762,-889949281,-328301948,-121832450,-1142658284,-1863576559,2146417353,-263185,-0.4631414,0.4790246]],[-0.5544231,[14,1,1,3,-76228780,-65538,-1,-67174401,-148007,-33,-221796,-272842924,-0.3949716,0.6082032],[13,18,1,2,369147696,-1625232112,2138570036,-1189900,790708019,-1212613127,799948719,-4456483,-0.4855886,0.478537],[5,0,2,2,784215839,-290015241,536832799,-402984963,-1342414991,-838864897,-176769,-268456129,-0.4620285,0.4989669],[5,10,2,2,-486418688,-171915327,-340294900,-21938,-519766032,-772751172,-73096060,-585322623,-0.6420643,0.3624352],[14,13,3,3,-33554953,-475332625,-1423463824,-2077230421,-4849669,-2080505925,-219032928,-1071915349,-0.4820113,0.4632141],[9,16,2,1,-834130468,-134217476,-1349314083,-1073803559,-619913764,-1449131844,-1386890321,-1979118423,-0.4465553,0.5061789],[8,5,2,2,-285249779,1912569855,-16530,-1731022870,-1161904146,-1342177297,-268439634,-1464078708,-0.5190586,0.444148]],[-0.7161561,[2,2,4,6,1246232575,1078001186,-10027057,60102,-277348353,-43646987,-1210581153,1195769615,-0.4323809,0.5663768],[1,13,4,1,-778583572,-612921106,-578775890,-4036478,-1946580497,-1164766570,-1986687009,-12103599,-0.4588733,0.4547033],[16,3,2,4,-1073759445,2013231743,-1363169553,-1082459201,-1414286549,868185983,-1356133589,-1077936257,-0.5218554,0.4111092],[12,14,4,3,-84148365,-2093417722,-1204850272,564290299,-67121221,-1342177350,-1309195902,-776734797,-0.4920001,0.4326725],[11,8,1,2,-25694458,67104495,-290216278,-168563037,2083877442,1702788383,-144191964,-234882162,-0.4494568,0.4448511],[8,18,1,2,-857980836,904682741,-1612267521,232279415,1550862252,-574825221,-357380888,-4579409,-0.5180827,0.3888973],[3,7,2,1,-98549440,-137838400,494928389,-246013630,939541351,-1196072350,-620603549,2137216273,-0.6081241,0.3333222]],[-0.6743941,[3,18,2,2,-150995201,2071191945,-1302151626,536934335,-1059008937,914128709,1147328110,-268369925,-0.1790194,0.6605972],[16,1,2,3,-134509479,1610575703,-1342177289,1861484541,-1107833788,1577058173,-333558568,-136319041,-0.3681025,0.513975],[10,7,1,5,-1,1060154476,-1090984524,-630918524,-539492875,779616255,-839568424,-321,-0.3217233,0.6171553],[0,1,3,3,-269562385,-285029906,-791084350,-17923776,235286671,1275504943,1344390399,-966276889,-0.4373285,0.4358185],[10,15,1,1,17825984,-747628419,595427229,1474759671,575672208,-1684005538,872217086,-1155858277,-0.4404837,0.460122],[15,11,3,4,-336593039,1873735591,-822231622,-355795238,-470820869,-1997537409,-1057132384,-1015285005,-0.4294152,0.4452162],[7,21,2,1,-834212130,-593694721,-322142257,-364892500,-951029539,-302125121,-1615106053,-79249765,-0.3973053,0.4854527],[12,1,2,5,1342144479,2147431935,-33554561,-47873,-855685912,-1,1988052447,536827383,-0.7054684,0.2697997]],[-1.2042298,[5,6,2,5,1431368960,-183437936,-537002499,-137497097,1560590321,-84611081,-2097193,-513,-0.5905948,0.5101933],[15,0,2,3,-1645259691,2105491231,2130706431,1458995007,-8567536,-42483883,-33780003,-21004417,-0.4449205,0.4490709],[11,10,1,1,-612381022,-505806938,-362027516,-452985106,275854917,1920431639,-12600561,-134221825,-0.4693819,0.4061095],[1,12,2,2,-805573153,-161,-554172679,-530519488,-16779441,2000682871,-33604275,-150997129,-0.3600351,0.5056327],[9,18,1,1,6192,435166195,1467449341,2046691505,-1608493775,-4755729,-1083162625,-71365637,-0.4459892,0.4132416],[11,6,1,1,-41689215,-3281034,1853357967,-420712635,-415924289,-270209208,-1088293113,-825311232,-0.4466069,0.4135068],[10,17,1,1,-117391116,-42203396,2080374461,-188709,-542008165,-356831940,-1091125345,-1073796897,-0.3394956,0.5658645],[10,14,3,3,-276830049,1378714472,-1342181951,757272098,1073740607,-282199241,-415761549,170896931,-0.5346512,0.3584479],[8,0,1,4,-796075825,-123166849,2113667055,-217530421,-1107432194,-16385,-806359809,-391188771,-0.4379336,0.4123645]],[-0.840205,[10,8,1,1,-890246622,15525883,-487690486,47116238,-1212319899,-1291847681,-68159890,-469829921,-0.2670986,0.6014143],[4,3,2,1,-1361180685,-1898008841,-1090588811,-285410071,-1074016265,-840443905,2147221487,-262145,-0.4149844,0.4670888],[5,9,2,2,1426190596,1899364271,2142731795,-142607505,-508232452,-21563393,-41960001,-65,-0.4985892,0.3719585],[13,17,3,2,-201337965,10543906,-236498096,-746195597,1974565825,-15204415,921907633,-190058309,-0.456873,0.3965812],[16,6,1,1,-595026732,-656401928,-268649235,-571490699,-440600392,-133131,-358810952,-2004088646,-0.4770837,0.3862602],[9,17,1,1,941674740,-1107882114,1332789109,-67691015,-1360463693,-1556612430,-609108546,733546933,-0.4877715,0.3778986],[6,18,1,2,-17114945,-240061474,1552871558,-82775604,-932393844,-1308544889,-532635478,-99042357,-0.3721655,0.49944],[17,1,2,5,-655906006,1405502603,-939205164,1884929228,-498859222,559417357,-1928559445,-286264385,-0.3934195,0.4769641],[0,0,3,5,-335837777,1860677295,-90,-1946186226,931096183,251612987,2013265917,-671232197,-0.4323301,0.4342164],[12,17,1,1,37769424,-137772680,374692301,2002666345,-536176194,-1644484728,807009019,1069089930,-0.4993279,0.3665378]],[-1.1974394,[6,4,4,3,-5505,2147462911,2143265466,-4511070,-16450,-257,-201348440,-71333206,-0.3310225,0.5624626],[11,10,1,2,-136842268,-499330741,2015250980,-87107126,-641665744,-788524639,-1147864792,-134892563,-0.5266561,0.3704403],[12,21,2,1,-146800880,-1780368555,2111170033,-140904684,-16777551,-1946681885,-1646463595,-839131947,-0.4171889,0.4540436],[11,5,4,6,-832054034,-981663763,-301990281,-578814081,-932319000,-1997406723,-33555201,-69206017,-0.4556705,0.3704262],[2,17,3,2,-118492417,-1209026825,1119023838,-1334313353,1112948738,-297319313,1378887291,-139469193,-0.418253,0.4267231],[10,16,1,1,-1714382628,-2353704,-112094959,-549613092,-1567058760,-1718550464,-342315012,-1074972227,-0.362537,0.4684656],[0,1,3,7,-85219702,316836394,-33279,1904970288,2117267315,-260901769,-621461759,-88607770,-0.4742925,0.3689507],[1,1,2,2,-294654041,-353603585,-1641159686,-50331921,-2080899877,1145569279,-143132713,-152044037,-0.3666272,0.4580127],[4,6,2,1,1887453658,-638545712,-1877976819,-34320972,-1071067983,-661345416,-583338277,1060190561,-0.4567637,0.3894708]],[-0.5733128,[15,4,3,6,-994063296,1088745462,-318837116,-319881377,1102566613,1165490103,-121679694,-134744129,-0.4055118,0.5487945],[10,5,1,2,-285233233,-538992907,1811935199,-369234005,-529,-20593,-20505,-1561401854,-0.3787897,0.4532003],[8,17,3,1,-1335245632,1968917183,1940861695,536816369,-1226071367,-570908176,457026619,1000020667,-0.4258329,0.4202792],[12,0,2,2,-1360318719,-1979797897,-50435249,-18646473,-608879292,-805306691,-269304244,-17840167,-0.4561023,0.4002748],[11,7,2,2,2062765935,-16449,-1275080721,-16406,45764335,-1090552065,-772846337,-570464322,-0.4314673,0.4086347],[15,17,3,2,-536896021,1080817663,-738234288,-965478709,-2082767969,1290855887,1993822934,-990381609,-0.4174543,0.4249869],[0,1,2,3,-818943025,168730891,-293610428,-79249354,669224671,621166734,1086506807,1473768907,-0.4321365,0.4090839],[10,16,2,1,-68895696,-67107736,-1414315879,-841676168,-619843344,-1180610531,-1081990469,1043203389,-0.5018386,0.3702534],[14,13,2,1,-54002134,-543485719,-2124882422,-1437445858,-115617074,-1195787391,-1096024366,-2140472445,-0.5037506,0.3564981]],[-0.4892597,[17,1,2,2,-67113211,2003808111,1862135111,846461923,-2752,2002237273,-273154752,1937223539,-0.2448196,0.5689709],[9,5,1,1,1179423888,-78064940,-611839555,-539167899,-1289358360,-1650810108,-892540499,-1432827684,-0.4633284,0.358793],[2,11,2,3,-285212705,-78450761,-656212031,-264050110,-27787425,-1334349961,-547662981,-135796924,-0.3731099,0.4290456],[10,15,2,1,341863476,403702016,-550588417,1600194541,-1080690735,951127993,-1388580949,-1153717473,-0.3658909,0.4556473],[2,7,2,1,-586880702,-204831512,-100644596,-39319550,-1191150794,705692513,457203315,-75806957,-0.5214384,0.3221037],[10,9,1,1,-416546870,545911370,-673716192,-775559454,-264113598,139424,-183369982,-204474641,-0.4289037,0.4004956],[6,21,2,1,-1026505020,-589692154,-1740499937,-1563770497,1348491006,-60710713,-1109853489,-633909413,-0.4621542,0.3832749],[13,17,2,2,-1448872304,-477895040,-1778390608,-772418127,-1789923416,-1612057181,-805306693,-1415842113,-0.3711548,0.4612702],[11,17,1,1,407905424,-582449988,52654751,-1294472,-285103725,-74633006,1871559083,1057955850,-0.5180652,0.320587]],[-0.5911941,[10,21,1,1,4112,-1259563825,-846671428,-100902460,1838164148,-74153752,-90653988,-1074263896,-0.2592593,0.5873016],[0,0,4,2,-285216785,-823206977,-1085589,-1081346,1207959293,1157103471,2097133565,-2097169,-0.3801196,0.4718827],[15,4,3,2,-12465,-536875169,2147478367,2130706303,-37765492,-866124467,-318782328,-1392509185,-0.3509117,0.5094807],[5,3,4,4,2147449663,-20741,-16794757,1945873146,-16710,-1,-8406341,-67663041,-0.4068757,0.4130136],[1,17,3,2,-155191713,866117231,1651407483,548272812,-479201468,-447742449,1354229504,-261884429,-0.4557141,0.3539792],[12,11,1,1,-225319378,-251682065,-492783986,-792341777,-1287261695,1393643841,-11274182,-213909521,-0.4117803,0.4118592],[9,11,1,1,-382220122,-2002072729,-51404800,-371201558,-923011069,-2135301457,-2066104743,-1042557441,-0.4008398,0.4034757],[12,12,3,2,-627353764,-48295149,1581203952,-436258614,-105268268,-1435893445,-638126888,-1061107126,-0.569419,0.2964763],[14,17,2,2,-8399181,1058107691,-621022752,-251003468,-12582915,-574619739,-994397789,-1648362021,-0.3195341,0.5294019],[11,17,1,1,-348343812,-1078389516,1717960437,364735981,-1783841602,-4883137,-457572354,-1076950384,-0.3365339,0.5067459]],[-0.7612916,[1,0,5,3,-1976661318,-287957604,-1659497122,-782068,43591089,-453637880,1435470000,-1077438561,-0.4204545,0.5165746],[16,16,2,2,-67110925,14874979,-142633168,-1338923040,2046713291,-2067933195,1473503712,-789579837,-0.3762554,0.4075303],[11,5,1,2,-272814301,-1577073,-1118685,-305156120,-1052289,-1073813756,-538971154,-355523038,-0.4253497,0.3728055],[18,0,2,2,-2233,-214486242,-538514758,573747007,-159390971,1994225489,-973738098,-203424005,-0.3601998,0.4563256],[14,7,2,1,-261031688,-1330369299,-641860609,1029570301,-1306461192,-1196149518,-1529767778,683139823,-0.4034294,0.4160817],[9,16,1,1,-572993608,-34042628,-417865,-111109,-1433365268,-19869715,-1920939864,-1279457063,-0.36209,0.4594143],[4,18,2,2,-626275097,-615256993,1651946018,805366393,2016559730,-430780849,-799868165,-16580645,-0.3903817,0.4381459],[11,18,1,1,1354797300,-1090957603,1976418270,-1342502178,-1851873892,-1194637077,-1153521668,-1108399474,-0.3591445,0.4624079],[11,15,1,1,68157712,1211368313,-304759523,1063017136,798797750,-275513546,648167355,-1145357350,-0.429767,0.4023294],[13,11,3,2,-546318240,-1628569602,-163577944,-537002306,-545456389,-1325465645,-380446736,-1058473386,-0.5727007,0.2995935]]];
+// Local, multi-scale position estimate. No identity data or network requests.
+function locateFaces(img){
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const ratio=img.width/img.height,hits=[];
+ const W=ratio>=1?540:Math.round(540*ratio),H=ratio>=1?Math.round(540/ratio):540;
+ if(Math.min(W,H)<24)return [];
+ const small=document.createElement('canvas');
+ small.width=W;small.height=H;
+ const base=small.getContext('2d',{willReadFrequently:true});
+ base.fillStyle='white';base.fillRect(0,0,W,H);base.imageSmoothingQuality='high';
+ base.drawImage(img,0,0,W,H);
+ const sum=new Int32Array((W+1)*(H+1));
+ for(let k=1;Math.min(W,H)*k>=24;k/=1.10){
+ const w=canvas.width=Math.round(W*k),h=canvas.height=Math.round(H*k),s=w+1;
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.imageSmoothingQuality='high';ctx.drawImage(small,0,0,w,h);
+ const pix=ctx.getImageData(0,0,w,h).data;
+ for(let flip=0;flip<2;flip++){
+ for(let y=0;y<h;y++){
+ let row=0;
+ for(let x=0;x<w;x++){
+ const i=4*(y*w+(flip?w-x-1:x)),p=y*s+x+1;
+ row+=(77*pix[i]+150*pix[i+1]+29*pix[i+2]+128)>>8;
+ sum[p+s]=sum[p]+row
+ }
+ }
+ const stages=faceStages.map(([threshold,...trees])=>({threshold,trees:trees.map(t=>({o:t[0]+t[1]*s,dx:t[2],dy:t[3]*s,t}))}));
+ const step=k>.53?2:1;
+ for(let y=0;y<=h-24;y+=step){
+ scan:for(let x=0;x<=w-24;x+=step){
+ const origin=x+y*s;
+ for(let a=0;a<stages.length;a++){
+ const {threshold,trees}=stages[a];let vote=0;
+ for(let b=0;b<trees.length;b++){
+ const {o,dx,dy,t}=trees[b],i=origin+o,j=i+dy,l=j+dy,m=l+dy;
+ const A=sum[i]-sum[j],B=sum[i+dx]-sum[j+dx],C=sum[i+2*dx]-sum[j+2*dx],D=sum[i+3*dx]-sum[j+3*dx];
+ const E=sum[j]-sum[l],F=sum[j+dx]-sum[l+dx],G=sum[j+2*dx]-sum[l+2*dx],I=sum[j+3*dx]-sum[l+3*dx];
+ const J=sum[l]-sum[m],K=sum[l+dx]-sum[m+dx],L=sum[l+2*dx]-sum[m+2*dx],M=sum[l+3*dx]-sum[m+3*dx];
+ const z=F-G;
+ const code=(A-B>=z)<<7|(B-C>=z)<<6|(C-D>=z)<<5|(G-I>=z)<<4|(L-M>=z)<<3|(K-L>=z)<<2|(J-K>=z)<<1|+(E-F>=z);
+ vote+=t[4+(code>>5)]&(1<<(code&31))?t[12]:t[13]
+ }
+ if(vote<threshold)continue scan
+ }
+ if(hits.length<1000)hits.push({x:(flip?w-x-12:x+12)/k,y:(y+12)/k,d:24/k})
+ }
+ }
+ }
+ }
+ const candidates=hits.map(p=>{
+ const group=hits.filter(q=>Math.abs(p.x-q.x)<p.d*.22&&Math.abs(p.y-q.y)<p.d*.22&&Math.abs(p.d-q.d)<p.d*.38);
+ const n=group.length,avg=key=>group.reduce((v,q)=>v+q[key],0)/n;
+ return {x:avg('x')/W,y:avg('y')/H,d:avg('d')/Math.min(W,H),n}
+ }).sort((a,b)=>b.n-a.n);
+ const photometry=base.getImageData(0,0,W,H).data;
+ function mean(p,dx,dy){
+ const D=p.d*Math.min(W,H),cx=p.x*W+dx*D,cy=p.y*H+dy*D;
+ let total=0,n=0;
+ for(let y=Math.round(cy-D*.05);y<=cy+D*.05;y++)
+ for(let x=Math.round(cx-D*.09);x<=cx+D*.09;x++){
+ const i=(y*W+x)*4;
+ total+=.299*photometry[i]+.587*photometry[i+1]+.114*photometry[i+2];n++
+ }
+ return total/Math.max(1,n)
+ }
+ const found=[];
+ for(const p of candidates){
+ if(found.some(q=>Math.hypot((q.x-p.x)*W,(q.y-p.y)*H)<.6*Math.max(q.d,p.d)*Math.min(W,H)))continue;
+ p.cheeks=[-.17,.17].map(t=>mean(p,t,.063)-mean(p,t,-.081));
+ found.push(p);if(found.length===6)break
+ }
+ return found
+}
+let detectedFor=null,detected=[],manualFace=null,editing=null,portrait=null;
+function prepareFaces(img){
+ portrait=null;
+ const mode=$('portraitMode').value;
+ if(!source||!atelier()||mode==='off'||(mode==='auto'&&penInput))return;
+ if(mode==='auto'&&detectedFor!==img){
+ try{
+ detected=locateFaces(img).filter(p=>p.n>=22||(p.n>=9&&Math.min(...p.cheeks)>5)).slice(0,4)
+ }catch{detected=[]}
+ detectedFor=img
+ }
+ const list=mode==='manual'?(manualFace?[manualFace]:[]):detected;
+ if(!list.length)return;
+ const faces=list.map(p=>({x:p.x*sw,y:p.y*sh,d:p.d*Math.min(sw,sh)}));
+ portrait={faces};
+ // Coordinates in multiples of the detected face width. Approximate regions
+ // only, without drawing or synthesizing any landmarks.
+}
+function portraitLabels(){
+ $('portraitTools').hidden=!source||!atelier();
+ const mode=$('portraitMode').value;
+ $('toneTools').hidden=!portrait;
+ $('markFace').hidden=mode!=='manual';
+ $('faceHint').textContent=mode==='off'?'Cały kadr ma jednolitą technikę.':mode==='manual'?'Miękkie cieniowanie we wskazanym obszarze.':portrait?
+ 'Wykryte twarze — '+portrait.faces.length+'. Delikatniejsze kontury i więcej półtonów.':'Nie wykryto twarzy. Możesz wskazać ją ręcznie.'
+}
+function beginFace(){
+ if(busy||!source)return;
+ stopPicking();pause();
+ const f=manualFace||detected[0]||{x:fx,y:fy,d:.25};
+ editing={...f};$('diameter').value=Math.round(f.d*100);
+ $('pickerTools').hidden=false;$('stage').classList.add('picking');
+ statusEl.textContent='Dotknij środka twarzy i dopasuj owal suwakiem.';
+ previewFace();$('stage').scrollIntoView({block:'center'})
+}
+function previewFace(){
+ editing.d=+$('diameter').value/100;
+ $('diameterV').textContent=$('diameter').value+'%';
+ g.save();g.setTransform(1,0,0,1,0,0);
+ g.fillStyle='#111';g.fillRect(0,0,c.width,c.height);g.drawImage(source,ox,oy,sw*scale,sh*scale);
+ const r=editing.d*Math.min(sw,sh)*scale*.5;
+ g.beginPath();g.ellipse(ox+editing.x*sw*scale,oy+editing.y*sh*scale,r,r*1.1,0,0,Math.PI*2);
+ g.lineWidth=c.width/150;g.strokeStyle='#111';g.stroke();g.lineWidth=c.width/280;g.strokeStyle='#c0fa77';g.stroke();g.restore()
+}
+function closeFace(){
+ editing=null;$('pickerTools').hidden=true;$('stage').classList.remove('picking');statusEl.textContent=''
+}
+$('diameter').oninput=previewFace;
+$('markFace').onclick=beginFace;
+$('portraitMode').onchange=()=>{
+ if($('portraitMode').value==='manual'){
+ $('portraitMode').value=previousPortrait;beginFace();return
+ }
+ previousPortrait=$('portraitMode').value;refresh()
+};
+let previousPortrait='auto';
+$('applyFace').onclick=()=>{
+ manualFace=editing;closeFace();$('portraitMode').value=previousPortrait='manual';refresh()
+};
+$('cancelFace').onclick=()=>{closeFace();showPoster()};
+// Look for a continuous colour boundary around the head. Constrain
+// adjacent rays so that a single shadow cannot drag the edge inward.
+function contourField(cx,cy,d,rgba){
+ const N=160,M=61,at=(i,j)=>i*M+j;
+ const data=new Float32Array(N*M);
+ for(let i=0;i<N;i++){
+ const a=i*Math.PI*2/N,dx=Math.cos(a)*d*.50,dy=Math.sin(a)*d*.69;
+ const point=t=>4*(Math.max(0,Math.min(sh-1,Math.round(cy-d*.18+t*dy)))*sw+Math.max(0,Math.min(sw-1,Math.round(cx+t*dx))));
+ for(let j=0;j<M;j++){
+ const t=.70+.01*j,u=point(t-.025),v=point(t+.025);
+ const diff=Math.abs(rgba[u]-rgba[v])+Math.abs(rgba[u+1]-rgba[v+1])+Math.abs(rgba[u+2]-rgba[v+2]);
+ const inner=point(t-.065),outer=point(t+.065);
+ const broad=Math.abs(rgba[inner]-rgba[outer])+Math.abs(rgba[inner+1]-rgba[outer+1])+Math.abs(rgba[inner+2]-rgba[outer+2]);
+ const crown=dy<0?clamp(-dy/(d*.42)):0;
+ const contrast=clamp((rgba[outer+1]-rgba[inner+1])/70)*crown;
+ data[at(i,j)]=.64*Math.min(1,diff/220)+.39*Math.min(1,broad/200)+.26*contrast-.00054*(j-30-6*crown)**2
+ }
+ }
+ let cost=new Float32Array(M),next=new Float32Array(M);
+ const back=new Uint8Array(N*M);
+ for(let i=0;i<2*N;i++){
+ for(let j=0;j<M;j++){
+ let best=-Infinity,from=0;
+ for(let k=Math.max(0,j-7);k<=Math.min(M-1,j+7);k++){
+ const score=cost[k]-.025*(k-j)**2;
+ if(score>best){best=score;from=k}
+ }
+ const q=at(i%N,j);
+ next[j]=data[q]+best;back[q]=from
+ }
+ [cost,next]=[next,cost]
+ }
+ const edge=new Float32Array(N);
+ let j=cost.indexOf(Math.max(...cost));
+ for(let i=N-1;i>=0;i--){edge[i]=.70+.01*j;j=back[at(i,j)]}
+ return (x,y)=>{
+ const a=(x-cx)/(d*.5),b=(y-cy+d*.18)/(d*.69);
+ const t=N*(1+Math.atan2(b,a)/(Math.PI*2)),i=Math.floor(t),f=t-i;
+ const r=(1-f)*edge[i%N]+f*edge[(i+1)%N];
+ return clamp(.4+14*(r-Math.sqrt(a*a+b*b)))
+ }
+}
+// Estimate local light and chroma from the central face, not a fixed skin palette.
+function portraitFields(L,rgba){
+ const n=L.length,face=new Uint8Array(n),hair=new Uint8Array(n),skin=new Uint8Array(n),
+ body=new Uint8Array(n),paper=new Uint8Array(n),emphasis=new Uint8Array(n);
+ Object.assign(portrait,{face,hair,skin,body,paper,emphasis});
+ for(const f of portrait.faces){
+ const {x:cx,y:cy,d}=f;
+ const left=Math.max(0,Math.floor(cx-d*1.95)),right=Math.min(sw,cx+d*1.95);
+ const top=Math.max(0,Math.floor(cy-d*1.2)),bottom=Math.min(sh,cy+d*4.4);
+ const edge=contourField(cx,cy,d,rgba);
+ const light=[],warm=[],cool=[];
+ for(let y=top;y<bottom;y+=2)for(let x=left;x<right;x+=2){
+ const a=(x-cx)/d,b=(y-cy)/d;
+ if(a*a+b*b>.109||b>.22)continue;
+ const i=y*sw+x;light.push(L[i]);warm.push(rgba[4*i]-L[i]);cool.push(rgba[4*i+2]-L[i])
+ }
+ if(!light.length)continue;
+ const median=arr=>arr.sort((a,b)=>a-b)[arr.length>>1];
+ const r=median(warm),b0=median(cool),mid=median(light),hi=light[Math.floor(light.length*.94)];
+ const chroma=Math.min(1,Math.hypot(r,b0)/17);
+ for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+ const i=y*sw+x,a=Math.abs(x-cx)/d,b=(y-cy)/d;
+ const silhouette=b<.72&&a<.71?edge(x,y):0;
+ const head=silhouette*clamp((b+.8)*4);
+ const figure=clamp((1.35-a*a*.61-(b-1.91)*(b-1.91)*.19)*1.8)*clamp((b-.14)*4);
+ if(!head&&!figure&&(a>.69||b< -1.11||b>.18))continue;
+ const v=L[i],l=clamp((mid-v)/(mid*.51+10));
+ const scalp=clamp(5*(1-2.36*a*a-3.21*(b+.535)*(b+.535)))*clamp((mid*.40-v)/(.10*mid+2));
+ const cap=Math.max(scalp,silhouette)*clamp((-b-.18)*8)*clamp(.015+1.3*l+clamp((-b-.47)*7)*.63);
+ const ratio=(v+55)/(mid+55);
+ const dr=rgba[4*i]-v-r*ratio,db=rgba[4*i+2]-v-b0*ratio;
+ const match=clamp(1.17-(dr*dr+db*db)/276)*clamp((v/(mid+1)-.18)*3)*chroma;
+ // Forearms often have a different exposure. Compare hue and relative
+ // saturation independently instead of requiring a match in brightness.
+ const cr=rgba[4*i]-v,cb=rgba[4*i+2]-v;
+ const norm=Math.sqrt(r*r+b0*b0)+1;
+ const across=(cr*b0-cb*r)/norm,along=(cr*r+cb*b0)/norm;
+ const tint=clamp(1.34-across*across/98)*clamp((along/(norm*ratio+1)-.65)*2.65)*chroma;
+ const hand=figure*tint*.98*clamp((a-.22)*6)*clamp((2.57-b)*5);
+ const upper=clamp((.87-b)*5)*clamp((.37-a)*16);
+ const soft=Math.max(hand,head*(1-cap),figure*match*upper);
+ const detail=clamp((1-45*(a-.177)**2-115*(b+.074)**2)*1.6)+clamp((1-26*a*a-150*(b-.24)**2)*1.6);
+ face[i]=Math.max(face[i],255*head);hair[i]=Math.max(hair[i],255*cap);
+ body[i]=Math.max(body[i],80*figure);skin[i]=Math.max(skin[i],255*soft);
+ emphasis[i]=Math.max(emphasis[i],255*detail);
+ paper[i]=Math.max(paper[i],hi)
+ }
+ }
+ // Follow similar tones from the chest outwards, with a soft limit at the sides.
+
+ for(const f of portrait.faces){
+ const {x:cx,y:cy,d}=f;
+ if(cy+.78*d>sh)continue;
+ const left=Math.max(0,Math.floor(cx-d*2.85)),right=Math.min(sw,cx+d*2.85);
+ const top=Math.max(0,Math.floor(cy+d*.19)),bottom=Math.min(sh,cy+d*5.2);
+ const RGB=[];
+ for(let y=cy+.77*d;y<Math.min(cy+1.43*d,sh);y+=4)
+ for(let x=Math.max(0,cx-.4*d);x<Math.min(sw,cx+.4*d);x+=4){
+ const j=((y|0)*sw+(x|0))*4;
+ RGB.push([rgba[j],rgba[j+1],rgba[j+2]])
+ }
+ if(!RGB.length)continue;
+ const [r,g,b]=[0,1,2].map(c=>RGB.sort((a,b)=>a[c]-b[c])[RGB.length>>1][c]);
+ for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+ const i=y*sw+x,j=4*i;
+ const a=Math.abs(x-cx)/d,v=(y-cy)/d;
+ const proximity=clamp(2.2-a*.97-Math.max(0,v-3.1)*.84)*clamp((v-.19)*3);
+ const color=clamp(1.34-((rgba[j]-r)**2+(rgba[j+1]-g)**2+(rgba[j+2]-b)**2)/18200);
+ body[i]=Math.max(body[i],255*color*proximity)
+ }
+ }
+}
+// Lay short strokes in the direction of the cheek or hair. Vary local
+// pressure along the stroke so that marks end at changes of value.
+function modelPortrait(map,line,rank,rnd,U,pressure,angle){
+ const {skin,hair}=portrait;
+ let area=0;
+ for(let i=0;i<skin.length;i+=8)if(skin[i]||hair[i])area+=8;
+ const spacing=Math.max(1,Math.sqrt(area/72000)/U);
+ const inkStyle=$('lead').value==='ink';
+ const inside=(x,y)=>x>=1&&y>=1&&x<sw-1&&y<sh-1&&x*scale+ox>=0&&y*scale+oy>=0&&x*scale+ox<c.width&&y*scale+oy<c.height;
+ for(let pass=0;pass<3;pass++){
+ const pitch=[2.6,1.9,1.5][pass]*U*spacing*(inkStyle?1.35:1);
+ for(let y=pitch;y<sh;y+=pitch)for(let x=pitch;x<sw;x+=pitch){
+ const i=(y|0)*sw+(x|0);
+ if(!(skin[i]||hair[i]))continue;
+ const tx=x+pitch*(rnd()-.5),ty=y+pitch*(rnd()-.5);
+ const strand=hair[i]>skin[i];
+ const size=spacing*U*(1.75+5*rnd())*(strand?1.55:1);
+ const theta=(strand?1.49+.42*Math.sin(y*.023+x*.018):angle+[.26,1.61,.045][pass]+.22*Math.sin(y*.031+x*.025))+.28*(rnd()-.5);
+ const dx=Math.cos(theta),dy=Math.sin(theta);
+ const pts=[],values=[],k=rank(tx,ty)+13*Math.sin(.056*x+.052*y)+rnd()*9;
+ const amount=pressure*Math.pow(spacing,.92)*(.78+.38*rnd())*(inkStyle?1.25:1);
+ const jitter=rnd()-.5;
+ let total=0;
+ for(let j=0;j<=6;j++){
+ const t=(j/6-.5)*size,h=jitter*Math.sin(Math.PI*j/6)*U;
+ const a=tx+dx*t-dy*h,b=ty+dy*t+dx*h;
+ if(!inside(a,b))break;
+ const z=(b|0)*sw+(a|0),mask=Math.max(skin[z],hair[z])/255;
+ const v=map[z],tone=Math.max(0,v-[0,.045,.22][pass])*mask;
+ const alpha=clamp(amount*tone*[.27,.19,.28][pass])*(.55+.45*Math.sin(Math.PI*j/6));
+ total+=alpha;values.push(alpha);pts.push([a,b])
+ }
+ if(total<.019||pts.length<2)continue;
+ if(rnd()<.5){pts.reverse();values.reverse()}
+ const width=[1.10,.81,.72][pass]*(.85+.30*rnd())*Math.sqrt(spacing);
+ const avg=total/pts.length;
+ if(Math.max(...values)-Math.min(...values)<.064||Math.min(...values)>.55*avg){
+ line([pts[0],pts[pts.length>>1],pts.at(-1)],width,clamp(avg*(1+4.4*width/size)),pass+3,k)
+ }else{
+ line(pts,width,1,pass+3,k);paths.at(-1).tones=values
+ }
+ }
+ }
+}
+// Final pencil accents come from the darkest local marks alone.
+function details(line,rank,rnd,U,pressure){
+ const {emphasis,face,paper}=portrait;
+ for(let y=1;y<sh-1;y+=.87*U)for(let x=1;x<sw-1;x+=.87*U){
+ const i=(y|0)*sw+(x|0);
+ if(!face[i]||!emphasis[i])continue;
+ if(x*scale+ox<0||y*scale+oy<0||x*scale+ox>=c.width||y*scale+oy>=c.height)continue;
+ const local=clamp((.265*paper[i]-luminance[i])/(.25*paper[i]+1));
+ const q=local*clamp(emphasis[i]/120)*clamp(face[i]/90);
+ if(q<.055)continue;
+ const u=x+U*rnd()*.65,v=y+U*rnd()*.65;
+ const a=.48*U,b=.65*U;
+ const early=rnd()<.42;
+ line([[u-a,v+b],[u+a,v-b]],.69,clamp((.64+rnd()*.27)*q*pressure),early?1.7:5,rank(x,y)+.003*x+.017*y)
+ }
+}
 function graphiteMap(){
  const w=sw,h=sh,stride=w+1,integral=new Float64Array((h+1)*stride),map=new Float32Array(w*h);
  for(let y=0;y<h;y++){
@@ -288,14 +658,21 @@ function graphiteMap(){
  const i=y*w+x,v=luminance[i],near=mean(x,y,5),far=mean(x,y,40);
  const depth=drawingInput?(222-v)/188+.20*(near-v)/100:
  .33*(210-v)/210+.92*(far-v)/(far+46)+.45*(near-v)/(near+24);
- map[i]=clamp(depth)*(1-.36*background(x,y))
+ const bg=background(x,y);
+ map[i]=clamp(depth)*(1-.36*bg);
+ if(portrait){
+ const skin=portrait.skin[i]/255,hair=portrait.hair[i]/255,hi=portrait.paper[i];
+ const local=clamp(.76*(hi-v)/(hi+18)+.93*(near-v)/(near+77)+.12*(far-v)/(far+78));
+ const shade=clamp(depth)*(1-.57*bg);
+ map[i]=shade+(local-shade)*skin+(clamp(.085+.94*(255-v)/255+.25*(near-v)/(near+70))-shade)*hair
+ }
  }
  return map
 }
 function draftsman(){
  cuts=[];
  let seed=512;const rnd=()=>((seed=seed*16807%2147483647)/2147483647);
- const guides=+$('guides').value/100,pressure=+$('pressure').value/100;
+ const guides=(portrait ? .08 : 1)*+$('guides').value/100,pressure=+$('pressure').value/100;
  const U=Math.max(sw,sh)/1440,order=$('order').selectedIndex;
  const originals=paths;paths=[];
  function line(points,weight,opacity,phase,key){
@@ -310,7 +687,7 @@ function draftsman(){
  const pts=p.points,[x,y]=pts[0],[u,v]=pts.at(-1),length=Math.hypot(u-x,v-y);
  const bg=background(x,y),key=rank(x,y),size=clamp(p.s/(105*U));
  const long=length>35*U&&length>.956*p.s;
- if(!long&&guides>0&&p.s>80*U){
+ if(!long&&!portrait&&guides>0&&p.s>80*U){
  for(let j=0;j<pts.length-1;){
  let k=j+1;
  while(k<pts.length-1&&p.distance[k]-p.distance[j]<72*U)k++;
@@ -322,9 +699,28 @@ function draftsman(){
  j=k
  }
  }
- if(long&&guides>0){
+ if(long&&guides>0&&(!portrait||length>145*U&&bg>.24)){
  const t=(.25+rnd()*.76)*guides;
  line([[x-(u-x)*t,y-(v-y)*t],[u+(u-x)*t,v+(v-y)*t]],.48,.12+.31*guides,0,-length);
+ }
+ if(portrait){
+ const [a,b]=pts[pts.length>>1],z=(b|0)*sw+(a|0);
+ const soft=portrait.skin[z]/255,detail=portrait.emphasis[z]/255,dist=background(a,b);
+ const hair=portrait.hair[z]/255;
+ const center=portrait.face[z]/255,clothing=portrait.body[z]/255;
+ const near=portraitDistance(a,b)<.76||clothing>.56;
+ const strong=clamp((p.s/U-44)/70);
+ const rim=strong*clamp((1-center)*1.8)*clamp((center+hair)*6);
+ const weight=(.62+.49*size+.16*rnd())*(1-.49*dist)*(1-.3*soft);
+ const alpha=clamp((.56+.4*size)*(1-.80*dist)*(1-soft*(.47+.37*center)+.10*detail-.62*hair+.33*rim));
+ const phase=order===0?(near?(strong>.17?1:1.6):2):order===4?(near?2:1):1;
+ const priority=order===0?rank(a,b)-Math.min(p.s*.34,115)-rim*75:rank(a,b);
+ line(pts,weight,alpha,phase,priority);
+ if((size>.55||detail>.35)&&dist<.34&&alpha>.23){
+ const theta=rnd()*Math.PI*2;
+ line(pts.map(([m,n],j)=>[m+.63*U*Math.cos(theta+j*.11),n+.53*U*Math.sin(theta+j*.12)]),weight*.72,alpha*.50,6,key)
+ }
+ continue
  }
  const w=(.54+.53*size+.23*rnd())*(penInput?1.44:1);
  line(pts,w,(penInput?.96:.56+.41*size)*(1-.36*bg),size>.48?1:2,key-p.s*.3);
@@ -360,7 +756,8 @@ function draftsman(){
  for(let t=-R;t<R;t+=U*(penInput?1.25:2.15)){
  const side=row+jitter+U*(.56*Math.sin(t*.046/U+phase)+.37*(rnd()-.5));
  const x=sw/2+dx*t-dy*side,y=sh/2+dy*t+dx*side;
- const q=tone(x,y);
+ const index=(y|0)*sw+(x|0);
+ const q=tone(x,y)*(portrait?1-Math.max(portrait.skin[index]||0,portrait.hair[index]||0)/255:1);
  if(q<gate){if(pts.length)lift();continue}
  if(!pts.length)limit=7+Math.floor(rnd()*24);
  pts.push([x,y]);sum+=q;
@@ -369,17 +766,49 @@ function draftsman(){
  lift()
  }
  }
+ if(portrait){
+ const tonePressure=pressure*Number($('portraitTone').value)/100;
+ modelPortrait(map,line,rank,rnd,U,tonePressure,angle);
+ details(line,rank,rnd,U,tonePressure)
+ }
+ }
+ // Lead with the silhouette. Lift the pencil between neighbouring marks
+ // instead of jumping to another side of the page with every stroke.
+ if(portrait){
+ for(const p of paths)if(p.phase===0)p.phase=order===4?0:2.5;
  }
  paths.sort((a,b)=>a.phase-b.phase||a.key-b.key);
+ if(portrait&&order===0){
+ for(let i=1;i<paths.length;i++){
+ const prev=paths[i-1],phase=paths[i].phase;
+ if(prev.phase!==phase)continue;
+ const [x,y]=prev.points.at(-1),limit=phase>=3?14:22;
+ let best=i,score=Infinity,reverse=false;
+ for(let j=i;j<Math.min(i+limit,paths.length)&&paths[j].phase===phase;j++){
+ const pts=paths[j].points,[a,b]=pts[0],[u,v]=pts.at(-1);
+ const first=(a-x)**2+(b-y)**2,last=(u-x)**2+(v-y)**2;
+ const cost=Math.min(first,last)+((j-i)*(phase>=3?1.6:4.5))**2;
+ if(cost<score){score=cost;best=j;reverse=last<first}
+ }
+ if(best!==i){const next=paths[best];for(let j=best;j>i;j--)paths[j]=paths[j-1];paths[i]=next}
+ if(reverse){
+ const p=paths[i];p.points=p.points.slice().reverse();p.tones?.reverse();
+ p.distance=p.distance.map(d=>p.s-d).reverse()
+ }
+ }
+ }
+
  lengthSum=0;
  for(const p of paths){
  p.start=lengthSum;lengthSum+=p.s;
- if(p.phase>=3)p.graphite=true
+ if(p.phase>=3&&p.phase<=5)p.graphite=true
  }
  planPens();
  for(const pen of pens){
  const first=pen.list.find(p=>p.graphite);
- if(first)pen.outline=first.start
+ if(first)pen.outline=first.start;
+ const accents=pen.list.find(p=>p.phase===6);
+ if(accents)pen.finish=accents.start
  }
 }
 
@@ -392,11 +821,16 @@ function trace(img){
  for(let i=0;i<n;i++)L[i]=.299*rgba[i*4]+.587*rgba[i*4+1]+.114*rgba[i*4+2];
  const d=+$('detail').value;
  const line=illustration();
+ portrait=null;
  if(atelier()){
  let white=0,neutral=0;
  for(let i=0;i<n;i+=9){if(L[i]>205)white++;if(Math.abs(rgba[4*i]-rgba[4*i+2])<5)neutral++}
  penInput=neutral*9/n>.88&&white*9/n>.53&&!!source;
  drawingInput=penInput||neutral*9/n>.92&&white*9/n>.13;
+ prepareFaces(img);
+ if(portrait){
+ penInput=drawingInput=false;portraitFields(L,rgba)
+ }
  luminance=L.slice()
  }
  let dark=0,light=0;
@@ -418,6 +852,7 @@ function trace(img){
  for(let i=w;i<n-w;i++)L[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])/4
  if(j===0)fine=L.slice()
  }
+ if(portrait)for(let i=0;i<n;i++)L[i]+=.65*portrait.emphasis[i]/255*(fine[i]-L[i]);
  if(focus&&!atelier())for(let y=Math.max(0,Math.floor(fy*h-localRadius));y<Math.min(h,fy*h+localRadius);y++)
  for(let x=Math.max(0,Math.floor(fx*w-localRadius));x<Math.min(w,fx*w+localRadius);x++){
  const i=y*w+x,mix=Math.min(line?.23:.26,Math.max(0,(1-Math.hypot(x-fx*w,y-fy*h)/localRadius)*2.5));
@@ -480,7 +915,9 @@ function trace(img){
  const min=(drawingInput?5:6)+(100-d)*.14;
  let peak=0;
  for(const [x,y] of p)peak=Math.max(peak,mag[y*w+x]);
- if(peak>=(drawingInput?34:18)*(1.55-d*.011)&&p.length>=min*(1+.55*bg))add(curve(p,p.length>39?3:2));
+ const exact=portrait&&portrait.emphasis[i]>80;
+ if(exact&&peak>8&&p.length>=Math.max(3,min*.31))add(curve(p,2));
+ else if(peak>=(drawingInput?34:18)*(1.55-d*.011)&&p.length>=min*(1+.55*bg))add(curve(p,p.length>39?3:2));
  continue
  }
  const minLength=(62-.54*d)*(1+bg*2.55)*(precise?.27:1);
@@ -535,8 +972,24 @@ function joinLines(){
  }
 }
 let fx=.5,fy=.55,sw=0,sh=0,picking=false,cuts=[];
-const focusDistance=(x,y)=>Math.hypot((x/sw-fx)/.34,(y/sh-fy)/.33);
-const background=(x,y)=>$('focusMode').selectedIndex===2?0:Math.min(1,Math.max(0,(focusDistance(x,y)-.52)*1.6))*Number($('clean').value)/100;
+const portraitDistance=(x,y)=>{
+ let best=Infinity;
+ for(const f of portrait.faces){
+ const a=(x-f.x)/f.d,b=(y-f.y)/f.d;
+ best=Math.min(best,Math.hypot(a*.81,b<0?-b*.9:b*.34))
+ }
+ return best
+};
+const focusDistance=(x,y)=>portrait&&$('focusMode').selectedIndex===0?portraitDistance(x,y):normalDistance(x,y);
+const normalDistance=(x,y)=>Math.hypot((x/sw-fx)/.34,(y/sh-fy)/.33);
+function fadeAt(x,y){
+ if(!portrait||$('focusMode').selectedIndex!==0)return clamp((normalDistance(x,y)-.52)*1.6);
+ const i=Math.max(0,Math.min(sh-1,y|0))*sw+Math.max(0,Math.min(sw-1,x|0));
+ const dist=clamp((portraitDistance(x,y)-.50)*1.36);
+ return dist*(1-.89*portrait.body[i]/255)
+}
+let cleanLevel=.65;
+const background=(x,y)=>$('focusMode').selectedIndex===2?0:fadeAt(x,y)*cleanLevel;
 function curve(points,step){
  // Resample quadratic Bézier arcs through the midpoints of adjacent segments.
  const result=[points[0]],knots=[points[0]];
@@ -573,22 +1026,45 @@ function planPens(){
  // Reserve the first strokes for each pen and balance remaining travel.
  for(const [i,p] of paths.entries()){
  const pen=i<count?pens[i]:pens.reduce((a,b)=>a.delay+a.length/speed<=b.delay+b.length/speed?a:b);
- p.start=pen.length;p.pen=pen;pen.length+=p.s;pen.list.push(p)
+ p.start=pen.length;p.pen=pen;p.when=null;pen.length+=p.s;pen.list.push(p)
  }
 }
+function penPosition(pen,ms,endTime){
+ if(ms>=endTime)return pen.length;
+ if(ms<=pen.delay)return 0;
+ const finish=pen.finish??pen.length;
+ const end=pen.finish?endTime*.93:endTime;
+ if(ms>=end)return finish+(pen.length-finish)*(ms-end)/(endTime-end);
+ const shaded=pen.outline>0&&pen.outline<finish;
+ const boundary=shaded?endTime*shadeStart:end;
+ if(ms>=boundary)return pen.outline+(finish-pen.outline)*(ms-boundary)/(end-boundary);
+ const u=clamp((ms-pen.delay)/(boundary-pen.delay));
+ const drawn=u-.19*Math.sin(u*2*Math.PI)/(2*Math.PI);
+ if(shaded)return drawn*pen.outline;
+ return pens.length===1&&!pen.finish?timing(drawn):drawn*finish
+}
 function advance(ms,endTime){
+ for(const pen of pens)pen.target=penPosition(pen,ms,endTime);
+ // Composite strokes in their completion order. This also applies after
+ // a seek, so intersecting pencil paths always blend in the same order.
+ while(true){
+ let p=null,owner=null;
  for(const pen of pens){
- const graphite=pen.outline&&pen.outline<pen.length;
- const boundary=graphite?endTime*shadeStart:endTime;
- const v=clamp((ms-pen.delay)/(boundary-pen.delay));
- const progress=v-.19*Math.sin(v*2*Math.PI)/(2*Math.PI);
- const lines=graphite?pen.outline:pen.length;
- const target=pen.target=ms>=endTime?pen.length:ms>=boundary?lines+(pen.length-lines)*(ms-boundary)/(endTime-boundary):pens.length===1?timing(progress):progress*lines;
- while(pen.done<pen.list.length){
- const p=pen.list[pen.done];if(p.start+p.s>target)break;
- ink.beginPath();ink.globalAlpha=p.opacity;ink.lineWidth=(p.graphite?1.8:+$('width').value)*Math.max(c.width,c.height)/1920/scale*p.weight;
- pencilStroke(ink,p,p.s);if(secondPen)offsetStroke(p,ink.lineWidth);pen.done++
+ const next=pen.list[pen.done];
+ if(!next||next.start+next.s>pen.target)continue;
+ if(pens.length>1&&next.when==null){
+ let lo=pen.delay,hi=endTime;
+ for(let i=0;i<24;i++){
+ const mid=(lo+hi)/2;
+ if(penPosition(pen,mid,endTime)<next.start+next.s)lo=mid;else hi=mid
  }
+ next.when=hi
+ }
+ if(!p||next.when<p.when){p=next;owner=pen}
+ }
+ if(!p)break;
+ ink.beginPath();ink.globalAlpha=p.opacity;ink.lineWidth=(p.graphite?1.8:+$('width').value)*Math.max(c.width,c.height)/1920/scale*p.weight;
+ pencilStroke(ink,p,p.s);if(secondPen)offsetStroke(p,ink.lineWidth);owner.done++
  }
  ink.globalAlpha=1
 }
@@ -727,6 +1203,15 @@ function pencilStroke(ctx,p,t){
  }
  const a=p.points,D=p.distance,width=ctx.lineWidth,alpha=ctx.globalAlpha;
  // Build up pressure towards the middle and lift before the next stroke.
+ if(p.tones){
+ for(let i=1;i<a.length&&D[i-1]<t;i++){
+ const f=clamp((t-D[i-1])/(D[i]-D[i-1]||1));
+ const [x,y]=a[i-1];
+ ctx.globalAlpha=alpha*(p.tones[i-1]+p.tones[i])*.5;
+ ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+f*(a[i][0]-x),y+f*(a[i][1]-y));ctx.stroke()
+ }
+ ctx.globalAlpha=alpha;return
+ }
  const groups=illustration()||(atelier()&&(p.graphite||$('lead').value==='ink'))?1:p.graphite?3:Math.min(48,Math.max(1,Math.ceil(p.s/9)));
  let j=1,x=a[0][0],y=a[0][1];
  for(let k=0;k<groups&&k*p.s/groups<t;k++){
@@ -884,8 +1369,10 @@ function holdScene(ms){
  g.setTransform(1,0,0,1,0,0)
 }
 
+let renderedAt=-1,seekFrame=0;
 function draw(ms,force=false){
- const rewind=force||ms<+seek.value;
+ const rewind=force||ms<renderedAt;
+ renderedAt=ms;
  seek.value=ms;$('now').textContent=clock(ms);
  if(rewind)reset();
  advance(ms,drawingTime());
@@ -902,7 +1389,7 @@ function draw(ms,force=false){
  g.restore()
 }
 function pause(){
- cancelAnimationFrame(raf);raf=0;$('play').ariaLabel='Odtwórz';$('play').innerHTML='<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4L20 12 7 20Z"/></svg>'
+ cancelAnimationFrame(seekFrame);cancelAnimationFrame(raf);raf=seekFrame=0;$('play').ariaLabel='Odtwórz';$('play').innerHTML='<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4L20 12 7 20Z"/></svg>'
 }
 let showingPoster=false;
 function showPoster(){draw(duration,true);showingPoster=true}
@@ -916,7 +1403,7 @@ function play(from){
  raf=requestAnimationFrame(frame)
 }
 function refresh(run=false,rebuild=true){
- pause();clearLink();cachedInk=false;
+ stopPicking();pause();clearLink();cachedInk=false;cleanLevel=+$('clean').value/100;
  if(!source)$('name').textContent=atelier()?'Przykład · Pawilon':'Przykład · Górskie jezioro';
  if(rebuild){draftBase=[];paths=[];source?trace(source):atelier()?trace(pavilion()):demo();
  if(atelier()&&paths.length<14000)joinLines();
@@ -937,6 +1424,8 @@ function refresh(run=false,rebuild=true){
  if(atelier()){paths=draftBase;draftsman()}else{arrange();if(!illustration())sketch()}
  $('inputType').disabled=!source||busy;
  $('lineHint').textContent=!source?'Długie białe kontury i oszczędne detale na czarnym tle.':originalInk?'Rysunek · pojedyncza kreska wzdłuż każdej linii.':'Zdjęcie · zmniejsz liczbę detali, aby uprościć kontury.';
+ portraitLabels();
+ $('focusMode').options[0].textContent=portrait?'Twarz i sylwetka':'Środek kadru';
  $('size').textContent=c.width+' × '+c.height+' · 30 FPS';
  statusEl.textContent=paths.length?'':'Brak wyraźnych krawędzi. Zwiększ szczegółowość lub wybierz inne zdjęcie.';
  $('save').disabled=$('play').disabled=$('restart').disabled=!paths.length;
@@ -966,6 +1455,7 @@ function labels(){
  $('lineTools').hidden=!illustration();$('pencilTools').hidden=illustration();
  $('inputType').disabled=!source||busy;
 
+ $('toneV').textContent=$('portraitTone').value+'%';
  $('softV').textContent=$('softness').value+'%';
  $('pressureV').textContent=$('pressure').value+'%';
  $('delay').disabled=+$('pens').value===1; $('previewPencil').disabled=!(+$('pressure').value)&&!busy;
@@ -981,8 +1471,13 @@ function labels(){
  $('wv').textContent=(+$('width').value).toFixed(1)+' px';$('dv').textContent=$('detail').value+'%'}
 $('play').onclick=()=>raf?pause():play(showingPoster?0:+seek.value);
 $('restart').onclick=()=>play(0);
-seek.oninput=()=>{showingPoster=false;stopPicking();pause();draw(+seek.value,true)};
-for(const id of ['guides','angle','wobble','reveal','push','pressure','softness','detail','width','clean','pens','delay']){
+seek.oninput=()=>{
+ showingPoster=false;stopPicking();pause();
+ const t=+seek.value;
+ seekFrame=requestAnimationFrame(()=>{seekFrame=0;draw(t)})
+};
+seek.onchange=()=>{if(!busy){pause();draw(+seek.value)}};
+for(const id of ['portraitTone','guides','angle','wobble','reveal','push','pressure','softness','detail','width','clean','pens','delay']){
  $(id).oninput=labels;
  $(id).onchange=()=>{labels();refresh(false,id==='detail'||id==='clean')}
 }
@@ -993,6 +1488,7 @@ $('full').hidden=!document.fullscreenEnabled;
 let manualFormat=false;
  $('format').addEventListener('change',()=>manualFormat=true);
  function selectPoint(){
+ if(!source||busy)return;stopPicking();
  pause();clearLink();cachedInk=false;picking=true;$('focusMode').selectedIndex=1;
  $('stage').classList.add('picking');$('stage').scrollIntoView({block:'center'});
  draw(0,true);g.drawImage(source,ox,oy,sw*scale,sh*scale);
@@ -1005,14 +1501,16 @@ let manualFormat=false;
  };
  $('stage').onclick=e=>{
  if(busy)return;
- if(!picking){$('play').click();return}
+ if(!picking&&!editing){$('play').click();return}
  const rect=c.getBoundingClientRect();
  const fit=Math.min(rect.width/c.width,rect.height/c.height);
  const x=((e.clientX-rect.left-rect.width/2)/fit+c.width/2-ox)/scale/sw;
  const y=((e.clientY-rect.top-rect.height/2)/fit+c.height/2-oy)/scale/sh;
- if(x>=0&&x<=1&&y>=0&&y<=1){fx=x;fy=y;refresh(true)}
+ if(x>=0&&x<=1&&y>=0&&y<=1){
+ if(editing){editing.x=x;editing.y=y;previewFace();return}
+ fx=x;fy=y;refresh(true)}
  };
- 
+
 $('upload').onclick=()=>$('file').click();
 $('file').onchange=e=>{loadImage(e.target.files[0]);e.target.value=''};
 window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();loadImage(e.dataTransfer.files[0])};
@@ -1020,14 +1518,21 @@ let serial=0;
 async function loadImage(file){
  if(!file||busy)return;
  let id=++serial,url=URL.createObjectURL(file),img=new Image();
+ statusEl.textContent='Wczytuję zdjęcie…';
  try{
  img.src=url;await img.decode();if(id!==serial||busy)return;
+ pause();stopPicking();statusEl.textContent='Przygotowuję kontury i cieniowanie…';
+ await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ if(id!==serial||busy)return;
+ manualFace=detectedFor=null;detected=[];
+ if(previousPortrait==='manual')$('portraitMode').value=previousPortrait='auto';
  source=img;fx=.5;fy=.55;$('focusMode').selectedIndex=0;$('photoTools').hidden=false;
  if(!manualFormat)$('format').selectedIndex=img.height>img.width*1.12?1:img.width>img.height*1.12?0:4;
  $('name').textContent=file.name;refresh(true)
  }catch{statusEl.textContent='Nie można odczytać obrazu. Spróbuj pliku JPG lub PNG.'}finally{URL.revokeObjectURL(url)}
 }
 function stopPicking(){
+ if(editing)closeFace();
  if(!picking)return;
  picking=false;$('stage').classList.remove('picking');statusEl.textContent=''
 }
