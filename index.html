@@ -50,13 +50,19 @@ input[type=checkbox]{width:18px;height:18px}
 }
 #markFace,#pickerTools button{margin-top:10px;width:100%}
 #applyFace{background:var(--lime);color:#111}
+#copperTools button,#copperPick button{flex:1;padding:10px;font-size:14px;min-height:44px}
+#copperSelect,#copperApply{width:100%;background:var(--lime);color:#111;font-weight:650}
+#copperPick,#copperTools .row{margin-top:10px}
+#copperInfo,#copperCount{color:var(--lime);font-size:14px}
+body.copper :is(#focusMode,#wobble,label[for=wobble],#order,label[for=order],#mixHint){display:none}
+body.choosing #bar{display:none}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 5.0</strong><small>STUDIO RYSUNKU</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 6.0</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
 <div id="bar" class="row"><button id="restart" aria-label="Od początku"><svg viewBox="0 0 24 24"><path d="M4 10A8.5 8.5 0 1 1 5 17M4 4v6h6"/></svg></button><button id="play" aria-label="Odtwórz"></button><time id="now"></time><input type="range" min="0" max="15000" step="1" id="seek" aria-label="Czas w milisekundach"><time id="end">00:15</time><button id="full" aria-label="Pełny ekran"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
-<p id="status" role="status"></p><div id="pickerTools" hidden>
+<p id="status" role="status"></p><div id="copperPick" hidden><span id="copperCount"></span><div class="row"><button id="copperUndo">Cofnij</button><button id="copperCancel">Anuluj</button><button id="copperApply">Rysuj</button></div></div><div id="pickerTools" hidden>
 <label class="row spread" for="diameter">Szerokość twarzy <output id="diameterV"></output></label>
 <input id="diameter" type="range" min="4" max="120" value="25">
 <div class="row"><button id="cancelFace" type="button">Anuluj</button><button id="applyFace" type="button">Zastosuj</button></div>
@@ -68,8 +74,13 @@ input[type=checkbox]{width:18px;height:18px}
 <p>Możesz też przeciągnąć plik na stronę. Zdjęcie zostaje na Twoim urządzeniu.</p>
 <hr>
 <label for="styleMode">Styl rysunku</label>
-<select id="styleMode"><option value="atelier" selected>Szkic na papierze</option><option value="line">Ilustracja konturowa</option><option value="pencil">Szkic ołówkiem</option></select>
-<div id="atelierTools">
+<select id="styleMode"><option value="copper" selected>Miedzioryt</option><option value="atelier">Szkic na papierze</option><option value="line">Ilustracja konturowa</option><option value="pencil">Szkic ołówkiem</option></select>
+<div id="copperTools">
+<p id="copperInfo"></p><div id="copperControls" hidden>
+<button id="copperSelect">Wskaż obiekty na zdjęciu</button>
+<div class="row"><button id="copperAuto">Głębia AI</button><button id="copperClear">Cały kadr</button></div>
+<p>Wskaż kilka obiektów lub użyj głębi do automatycznego wyboru pierwszego planu. Modele pobierają się przy pierwszym użyciu. Zdjęcie pozostaje na urządzeniu.</p>
+</div></div><div id="atelierTools">
 <label for="lead">Technika</label>
 <select id="lead"><option value="graphite">Grafit na papierze</option><option value="ink">Cienkopis na bieli</option></select>
 <div id="portraitTools" hidden>
@@ -1673,10 +1684,10 @@ function finishFrame(){
  if(!size&&!inverse)return;
  g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;
  if(size){
- const key=[w,h,size,atelier()].join('/');
+ const key=[w,h,size,atelier()||isCopper()].join('/');
  if(key!==borderKey){
  const d=Math.max(1,Math.round(Math.min(w,h)*size/100));
- const color=atelier()?'255,255,255':'0,0,0';
+ const color=atelier()||isCopper()?'255,255,255':'0,0,0';
  borders=[[0,0,d,0,0,0,d,h],[w,0,w-d,0,w-d,0,d,h],[0,0,0,d,0,0,w,d],[0,h,0,h-d,0,h-d,w,d]].map(([x,y,u,v,...rect])=>{
  const grad=g.createLinearGradient(x,y,u,v);
  for(let i=0;i<=16;i++){
@@ -1698,11 +1709,252 @@ function finishFrame(){
  g.restore()
 }
 let renderedAt=-1,seekFrame=0;
+const isCopper=()=>$('styleMode').value==='copper';
+const copper=(()=>{
+let engine,ort,segmenter;
+const cn=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+function fit(im,w,h){
+ const c=cn(w,h),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,w,h);return c
+}
+async function depth(im){
+ if(!engine){
+ ort=await import('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.wasm.min.mjs');ort.env.wasm.numThreads=1;ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
+ engine=await ort.InferenceSession.create('https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_quantized.onnx',{executionProviders:['wasm']});
+ }
+ const ratio=im.width/im.height,w=14*Math.max(10,Math.round(37*Math.min(1,ratio))),h=14*Math.max(10,Math.round(37*Math.min(1,1/ratio))),n=w*h,r=fit(im,w,h).getContext('2d').getImageData(0,0,w,h).data,a=new Float32Array(3*n);
+ for(let i=0;i<n;i++)for(let k=0;k<3;k++)a[i+k*n]=(r[4*i+k]/255-[.485,.456,.406][k])/[.229,.224,.225][k];
+ const out=await engine.run({[engine.inputNames[0]]:new ort.Tensor('float32',a,[1,3,h,w])});
+ const t=out[engine.outputNames[0]],v=t.data;;
+ let lo=Infinity,hi=-Infinity;for(let x of v){lo=Math.min(x,lo);hi=Math.max(x,hi)}
+ return gray(v.map(x=>(x-lo)/(hi-lo||1)),t.dims.at(-1),t.dims.at(-2))
+}
+function gray(v,w,h){const c=cn(w,h),g=c.getContext('2d'),im=g.createImageData(w,h);for(let i=0;i<v.length;i++){im.data.fill(255*v[i],4*i,4*i+3);im.data[i*4+3]=255}g.putImageData(im,0,0);return c}
+async function segment(im,x,y){
+ if(!segmenter){
+ const m=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/vision_bundle.mjs');
+ segmenter=await m.InteractiveSegmenter.createFromOptions(await m.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite'},outputConfidenceMasks:true,outputCategoryMask:false})
+ }
+ const r=segmenter.segment(im,{keypoint:{x,y}}),m=r.confidenceMasks[0],v=m.getAsFloat32Array();
+ const c=gray(v,m.width,m.height);r.close();return c
+}
+// Kreska / pracownia. Shared selection and stroke scheduler, three pigment engines.
+const clip=x=>Math.min(1,Math.max(0,x));
+function blur(a,w,h,r){
+ const b=new Float32Array(w*h),out=new Float32Array(w*h);
+ for(let y=0;y<h;y++){
+ const k=y*w;let s=0;
+ for(let x=-r;x<w;x++){
+ s+=a[k+Math.min(w-1,x+r)];if(x<0)continue;
+ b[k+x]=s/Math.min(w,x+r+1,2*r+1);s-=x>=r?a[k+x-r]:0
+ }}
+ for(let x=0;x<w;x++){
+ let s=0;for(let y=-r;y<h;y++){
+ s+=b[x+Math.min(h-1,y+r)*w];if(y<0)continue;
+ out[x+y*w]=s/Math.min(h,y+r+1,2*r+1);s-=y>=r?b[x+(y-r)*w]:0
+ }}
+ return out
+}
+function analyze(im,depth,regions,w,h){
+ const n=w*h,get=c=>fit(c,w,h).getContext('2d').getImageData(0,0,w,h).data;
+ let lum=new Float32Array(n),mask=new Float32Array(n),rgb=get(im),d=depth?get(depth):null;
+ for(const reg of regions){const pix=get(reg);for(let i=0;i<n;i++)mask[i]=Math.max(mask[i],pix[i*4]/255)}
+ const smooth=a=>blur(blur(a,w,h,2),w,h,2);
+ mask=smooth(mask);
+ for(let i=0;i<n;i++){
+ let k=i*4;lum[i]=(.27*rgb[k]+.61*rgb[k+1]+.12*rgb[k+2])/255;
+ if(!regions.length)mask[i]=d?clip((d[k]/255-.18)*3.3):1
+ }
+ const fine=blur(lum,w,h,1),mid=smooth(fine),broad=blur(blur(mid,w,h,13),w,h,11);
+ const strength=new Float32Array(n),dir=new Int32Array(n);
+ for(let i=2*w;i<n-2*w;i++){
+ let dx=fine[i+1]-fine[i-1],dy=fine[i+w]-fine[i-w];
+ strength[i]=Math.hypot(dx,dy);dir[i]=Math.abs(dx)>2.414*Math.abs(dy)?1:Math.abs(dy)>2.414*Math.abs(dx)?w:dx*dy>0?w+1:w-1
+ }
+ return {w,h,n,lum,mask,fine,mid,broad,strength,dir,d}
+}
+// B. Burin. Cut parallel arcs, then a second family only in darkness.
+function engraving(a,i,x,y,rand){
+ const {fine,mid,broad}=a;
+ const ink=clip((.92-.35*fine[i]-.65*mid[i]) *1.15+.47*(broad[i]-fine[i]));
+ let v=x*.73+y+8*Math.sin(.025*x+.012*y)+9*broad[i];
+ const stripe=u=>Math.abs(u-Math.round(u))*2;
+ const cut=clip((ink*.94-stripe(v/7.6))*4.8+.38);
+ const cross=clip(((ink-.46)*1.7-stripe((x-y*.53+5*broad[i])/7.9))*5+.4);
+ return .96*Math.max(cut,cross)
+}
+function plan(a){
+ const pressure=+$('pressure').value/65,detail=+$('detail').value,thick=+$('width').value/1.9;
+ const {w,h,n,lum,fine,mid,broad,mask,strength,dir,d}=a;
+ let seed=341,rand=()=>((seed=seed*16807%2147483647)/2147483647);
+ const layer=cn(w,h),g=layer.getContext('2d'),im=g.createImageData(w,h),pix=im.data;
+ const edge=new Uint8Array(n),paths=[];
+ const border=blur(mask,w,h,10);
+ for(let i=0;i<n;i++){
+ const x=i%w,y=i/w|0,m=mask[i],amount=clip(m*engraving(a,i,x,y,rand)*pressure);
+ pix[4*i]=26;pix[4*i+1]=25;pix[4*i+2]=25;pix[4*i+3]=255*amount;
+ if(x<3||x>=w-3||y<3||y>=h-3)continue;
+ const s=dir[i],q=strength[i];
+ if(q>(.082-detail*.00065)+(1-m)*.089&&q>strength[i-s]&&q>=strength[i+s])edge[i]=1;
+ }
+ g.putImageData(im,0,0);
+ const adj=[1,-1,w,-w,1+w,1-w,w-1,-1-w];
+ function walk(i){let p=[];for(;;){let j=0,best=0;for(let k of adj)if(edge[i+k]&&strength[i+k]>best){best=strength[i+k];j=i+k}if(!j)return p;edge[j]=0;p.push(j);i=j}}
+ for(let i=0;i<n;i++)if(edge[i]){
+ edge[i]=0;let p=walk(i).reverse().concat(i,walk(i));
+ const j=p[p.length>>1],m=mask[j],rim=1-Math.abs(2*border[j]-1);
+ if(p.length<(m>.25?34-detail*.30:120)&&!(rim>.55&&p.length>6))continue;
+ const points=p.map(k=>[k%w,k/w|0]),s=clip(strength[j]*4);
+ const weight=(.55+.58*s+rim*.84)*1.33*thick;
+ paths.push({points,weight,alpha:(.42+.5*s)*(.18+.82*clip(m+rim)),key:Math.hypot(j%w-w*.5,(j/w-h*.53)*.75)-Math.min(120,p.length*.55)-60*rim+rand()*30})
+ }
+ paths.sort((a,b)=>a.key-b.key);
+ const tracks=Array.from({length:+$('pens').value},(_,i)=>({delay:i*stagger()/drawingTime(),list:[],idx:0,len:0}));
+ for(const p of paths){
+ const tr=tracks.reduce((a,b)=>a.len/(.8-a.delay)<=b.len/(.8-b.delay)?a:b);
+ p.start=tr.len;tr.len+=p.points.length;tr.list.push(p)
+ }
+ // Local brush runs, alternately traversed in either direction.
+ const runs=[],pitch=8;
+ for(let row=-w;row<h+w;row+=pitch){
+ let y=row;
+ for(let x=-15;x<w;x+=69){
+ let x0=x+rand()*5,y0=y-.64*x0+rand()*3;
+ if(y0< -15||y0>h+80)continue;
+ const ix=Math.min(w-1,x+35),iy=Math.max(0,Math.min(h-1,Math.round(y0-22)));
+ let key=Math.hypot(ix-w*.5,(iy-h*.53)*.71)+42*Math.sin(ix*.018+iy*.026)+rand()*68-38*mask[iy*w+ix];
+ runs.push({x:x0,y:y0,key})
+ }}
+ runs.sort((a,b)=>a.key-b.key);
+ const lines=cn(w,h),stencil=cn(w,h),fill=cn(w,h),out=cn(w,h);
+ const l=lines.getContext('2d'),s=stencil.getContext('2d'),f=fill.getContext('2d'),o=out.getContext('2d');
+ let ridx=0,prev=-1;
+ function stroke(c,p,count){
+ let pts=p.points;c.strokeStyle='#141416';c.globalAlpha=p.alpha;c.lineWidth=p.weight;c.lineJoin=c.lineCap='round';c.beginPath();c.moveTo(...pts[0]);
+ for(let j=1;j<count;j++){let q=pts[j],r=pts[Math.min(j+1,count-1)];c.quadraticCurveTo(...q,(q[0]+r[0])/2,(q[1]+r[1])/2)}c.stroke();c.globalAlpha=1
+ }
+ return t=>{
+ if(t<prev){for(const tr of tracks)tr.idx=0;ridx=0;l.clearRect(0,0,w,h);s.clearRect(0,0,w,h)}prev=t;
+ const tips=[];
+ for(const tr of tracks){
+ const budget=tr.len*clip((t-tr.delay)/(.8-tr.delay));
+ while(tr.idx<tr.list.length&&tr.list[tr.idx].start+tr.list[tr.idx].points.length<=budget){const p=tr.list[tr.idx++];stroke(l,p,p.points.length)}
+ const p=tr.list[tr.idx];if(p&&budget>p.start)tips.push([p,Math.ceil(budget-p.start)])
+ }
+ const target=Math.floor(runs.length*clip((t-.085)/.865));
+ s.lineWidth=pitch*1.95;s.lineCap='round';
+ while(ridx<target){let {x,y}=runs[ridx++];s.beginPath();s.moveTo(x,y);s.quadraticCurveTo(x+38,y-21,x+84,y-54);s.stroke()}
+ f.globalCompositeOperation='source-over';f.clearRect(0,0,w,h);f.drawImage(layer,0,0);f.globalCompositeOperation='destination-in';f.drawImage(stencil,0,0);
+ o.fillStyle='#fffdf5';o.fillRect(0,0,w,h);o.drawImage(fill,0,0);o.drawImage(lines,0,0);
+ for(const [p,n] of tips)stroke(o,p,n);
+ return out
+ }
+}
+let savedRegions=null;
+let image,original,regions=[],map=null,frame=null,selecting=false,task=0,waiting=false;
+function release(){
+ savedRegions=null;task++;waiting=false;original=image=frame=map=null;regions=[];selecting=false;
+}
+function stop(){
+ if(savedRegions){regions=savedRegions;savedRegions=null}
+ selecting=false;document.body.classList.remove('choosing');$('copperPick').hidden=true;$('stage').classList.remove('picking')
+}
+function ui(){
+ const active=isCopper();
+ for(const id of ['save','copperSelect','copperAuto','previewMotion','previewPencil'])$(id).disabled=busy||selecting||waiting;
+ $('copperSelect').textContent=regions.length?'Zmień zaznaczenie':'Wskaż obiekty na zdjęciu';
+ $('copperTools').hidden=!active;$('copperControls').hidden=!source;
+ $('photoTools').hidden=!source||active;
+ $('copperInfo').textContent=!source?'Dodaj zdjęcie, żeby narysować miedzioryt.':regions.length?'Zaznaczone obiekty · '+regions.length:map?'Pierwszy plan według głębi':'Całe zdjęcie';
+ document.body.classList.toggle('choosing',selecting);$('copperPick').hidden=!selecting;
+ $('copperUndo').disabled=busy||waiting||!regions.length;
+ $('copperApply').disabled=busy||waiting;
+ $('copperClear').disabled=busy||waiting||!(map||regions.length)
+}
+function rect(){
+ const w=image.width,h=image.height,k=($('crop').selectedIndex?Math.max:Math.min)(c.width/w,c.height/h);
+ return [(c.width-w*k)/2,(c.height-h*k)/2,w*k,h*k]
+}
+function build(run){
+ stop();portrait=null;texture=null;paths=[];pens=[];draftBase=[];frame=null;
+ if(original!==source||!image){
+ original=source;const raw=source||pavilion(),k=1280/Math.max(raw.width,raw.height);
+ image=fit(raw,Math.max(4,Math.round(raw.width*k)),Math.max(4,Math.round(raw.height*k)));
+ }
+ const [w,h]=$('format').value.split('x').map(Number);
+ c.width=w;c.height=h;base.width=base.height=1;
+ $('stage').style.aspectRatio=w+'/'+h;$('stage').style.maxHeight='60vh';$('stage').style.width='min(100%, '+60*w/h+'vh)';
+ $('size').textContent=w+' × '+h+' · 30 FPS';
+ if(!source) { $('name').textContent='Przykład · Pawilon' }
+ const a=analyze(image,map,regions,image.width,image.height);
+ frame=plan(a);
+ $('save').disabled=$('play').disabled=$('restart').disabled=false;
+ ui();if(run)play(0);else showPoster()
+}
+function drawFrame(ms){
+ const t=clip(ms/drawingTime()),after=clip((ms-drawingTime())/Math.max(1,duration-drawingTime()));
+ const zoom=1+(scene()?after*+$('push').value/100:0);
+ const [x,y,w,h]=rect();
+ g.setTransform(1,0,0,1,0,0);g.fillStyle='#fffdf5';g.fillRect(0,0,c.width,c.height);
+ g.imageSmoothingQuality='high';
+ g.drawImage(frame(t),c.width/2-w*zoom/2,c.height/2-h*zoom/2,w*zoom,h*zoom);
+ finishFrame()
+}
+function preview(){
+ const box=rect();g.setTransform(1,0,0,1,0,0);g.fillStyle='#121314';g.fillRect(0,0,c.width,c.height);
+ g.drawImage(image,...box);
+ if(regions.length){
+ const mask=cn(image.width,image.height),ctx=mask.getContext('2d');
+ for(const reg of regions){ctx.globalCompositeOperation='lighten';ctx.drawImage(reg,0,0)}
+ const pix=ctx.getImageData(0,0,mask.width,mask.height);
+ for(let i=0;i<pix.data.length;i+=4){pix.data[i+3]=pix.data[i]*.48;pix.data[i]=165;pix.data[i+1]=255;pix.data[i+2]=72}
+ ctx.putImageData(pix,0,0);g.drawImage(mask,...box)
+ }
+ $('copperCount').textContent='Wybrane obiekty · '+regions.length;ui()
+}
+function begin(){
+ if(!source||busy||waiting)return;
+ pause();clearLink();if(!selecting)savedRegions=regions.slice();selecting=true;preview();$('stage').classList.add('picking');$('stage').scrollIntoView({block:'center'});
+ statusEl.textContent='Dotknij kolejno obiektów na zdjęciu. Zielony obszar zostanie na rycinie.'
+}
+async function request(fn,ok){
+ if(waiting||busy)return;
+ const token=++task;
+ waiting=true;ui();statusEl.textContent='Przygotowuję zaznaczenie… Pierwsze użycie wymaga pobrania modelu.';
+ let timer;
+ try{
+ const result=await Promise.race([fn(),new Promise((_,fail)=>timer=setTimeout(()=>fail(Error('timeout')),60000))]);
+ if(token!==task||busy||!isCopper())return;
+ ok(result)
+ }catch(e){
+ if(token===task&&isCopper()&&!busy)statusEl.textContent='Analiza niedostępna. Sprawdź połączenie lub wybierz cały kadr.'
+ }finally{clearTimeout(timer);if(token===task){waiting=false;ui()}}
+}
+function point(e){
+ const r=c.getBoundingClientRect(),[x,y,w,h]=rect();
+ const u=((e.clientX-r.left)*c.width/r.width-x)/w,v=((e.clientY-r.top)*c.height/r.height-y)/h;
+ if(u<0||u>=1||v<0||v>=1||waiting)return;
+ if(regions.length>=10){statusEl.textContent='Wybrano maksymalnie 10 obiektów.';return}
+ request(()=>segment(image,u,v),mask=>{
+ regions.push(mask);preview();statusEl.textContent='Wskaż kolejny obiekt albo wybierz „Rysuj”.'
+ })
+}
+$('copperSelect').onclick=begin;
+$('copperUndo').onclick=()=>{regions.pop();preview()};
+$('copperApply').onclick=()=>{savedRegions=null;refresh(true)};
+$('copperClear').onclick=()=>{savedRegions=null;map=null;regions=[];refresh(true)};
+$('copperAuto').onclick=()=>{
+ if(!source||busy||waiting)return;
+ pause();clearLink();request(()=>depth(image),result=>{savedRegions=null;map=result;regions=[];refresh(true)})
+};
+$('copperCancel').onclick=()=>{task++;waiting=false;refresh()};
+return {release,ui,build,drawFrame,stop,point,editing:()=>selecting,cancel:()=>{task++;waiting=false;stop();ui()}}
+})();
 function draw(ms,force=false){
  const rewind=force||ms<renderedAt;
  renderedAt=ms;
  seek.value=ms;$('now').textContent=clock(ms);
  if(rewind)reset();
+ if(isCopper()){copper.drawFrame(ms);return}
  advance(ms,drawingTime());
  if(scene()&&ms>=drawingTime()){holdScene(ms);finishFrame();return}
  g.setTransform(1,0,0,1,0,0);g.drawImage(base,0,0);
@@ -1722,6 +1974,7 @@ function pause(){
 let showingPoster=false;
 function showPoster(){draw(duration,true);showingPoster=true}
 function play(from){
+ if(isCopper())copper.cancel();
  showingPoster=false;
  stopPicking();
  pause();if(from>=duration)from=0;
@@ -1731,7 +1984,9 @@ function play(from){
  raf=requestAnimationFrame(frame)
 }
 function refresh(run=false,rebuild=true){
+ copper.cancel();
  stopPicking();pause();clearLink();cachedInk=false;cleanLevel=+$('clean').value/100;
+ if(isCopper()){copper.build(run);return}
  if(!source)$('name').textContent=atelier()?'Przykład · Pawilon':'Przykład · Górskie jezioro';
  if(rebuild){draftBase=[];paths=[];source?trace(source):atelier()?trace(pavilion()):demo();
  if(atelier()&&paths.length<14000)joinLines();
@@ -1760,25 +2015,25 @@ function refresh(run=false,rebuild=true){
  $('save').disabled=$('play').disabled=$('restart').disabled=!paths.length;
  if(run&&paths.length)play(0);else showPoster()
 }
-const settings={atelier:{width:1.9,detail:63,reveal:82},line:{width:2.6,detail:58,reveal:24},pencil:{width:1.8,detail:51,reveal:70}};
+const settings={copper:{width:1.9,detail:63,reveal:82},atelier:{width:1.9,detail:63,reveal:82},line:{width:2.6,detail:58,reveal:24},pencil:{width:1.8,detail:51,reveal:70}};
 $('previewMotion').onclick=()=>play(Math.max(0,drawingTime()-450));
 $('rhythm').onchange=()=>{
  if(illustration()&&!mixed())$('order').selectedIndex=scene()?4:0;labels();refresh()
 };
-let previousStyle='atelier';
+let previousStyle='copper';
 $('styleMode').onchange=()=>{
  for(const id of ['width','detail','reveal']){
  settings[previousStyle][id]=$(id).value;
  $(id).value=settings[$('styleMode').value][id]
  }
- previousStyle=$('styleMode').value;
+ copper.cancel();previousStyle=$('styleMode').value;
  $('order').selectedIndex=illustration()?(scene()?4:0):5;
  labels();refresh()
 };
 $('inputType').onchange=()=>refresh();
 $('lead').onchange=()=>refresh();
 function finishLabels(){
- const level=+$('vignette').value,white=atelier()!==$('inverse').checked;
+ const level=+$('vignette').value,white=(atelier()||isCopper())!==$('inverse').checked;
  $('vignetteV').textContent=level?(white?'Biała ':'Czarna ')+level+'%':'Wyłączona';
  $('mixHint').hidden=!mixed();
  $('mixHint').textContent=illustration()||!+$('pressure').value?'Kreski biegną od środka ku brzegom.':'Kontury i cieniowanie powstają razem od środka kadru.';
@@ -1786,13 +2041,14 @@ function finishLabels(){
 }
 function updateFinish(){
  finishLabels();clearLink();
- if(!raf&&!editing&&!picking)draw(renderedAt<0?duration:renderedAt)
+ if(!raf&&!editing&&!picking&&!copper.editing())draw(renderedAt<0?duration:renderedAt)
 }
 $('vignette').oninput=updateFinish;
 $('inverse').onchange=updateFinish;
 function labels(){
+ document.body.classList.toggle('copper',isCopper());copper.ui();
  finishLabels();
- $('atelierTools').hidden=!atelier();$('smudge').hidden=atelier();
+ $('atelierTools').hidden=!atelier();$('smudge').hidden=atelier()||isCopper();
  $('guideV').textContent=$('guides').value+'%';$('angleV').textContent=$('angle').value+'°';
  $('rhythm').options[0].textContent=illustration()?'Żywa ilustracja':'Żywy szkic';
  $('lineTools').hidden=!illustration();$('pencilTools').hidden=illustration();
@@ -1844,6 +2100,7 @@ let manualFormat=false;
  };
  $('stage').onclick=e=>{
  if(busy)return;
+ if(copper.editing()){copper.point(e);return}
  if(!picking&&!editing){$('play').click();return}
  const rect=c.getBoundingClientRect();
  const fit=Math.min(rect.width/c.width,rect.height/c.height);
@@ -1869,7 +2126,7 @@ async function loadImage(file){
  if(id!==serial||busy)return;
  manualFace=detectedFor=null;detected=[];
  if(previousPortrait==='manual')$('portraitMode').value=previousPortrait='auto';
- source=img;fx=.5;fy=.55;$('focusMode').selectedIndex=0;$('photoTools').hidden=false;
+ copper.release();source=img;fx=.5;fy=.55;$('focusMode').selectedIndex=0;$('photoTools').hidden=false;
  if(!manualFormat)$('format').selectedIndex=img.height>img.width*1.12?1:img.width>img.height*1.12?0:4;
  $('name').textContent=file.name;refresh(true)
  }catch{statusEl.textContent='Nie można odczytać obrazu. Spróbuj pliku JPG lub PNG.'}finally{URL.revokeObjectURL(url)}
@@ -1947,7 +2204,7 @@ async function record(){
  }finally{stream.getTracks().forEach(t=>t.stop());pause()}
 }
 $('save').onclick=async()=>{
- stopPicking();pause();busy=true;serial++;
+ copper.cancel();stopPicking();pause();busy=true;serial++;
  let controls=document.querySelectorAll('button,input,select');controls.forEach(b=>b.disabled=true);
  try{
  let blob;try{blob=await encode()}catch{blob=await record()}
