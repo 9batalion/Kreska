@@ -51,7 +51,7 @@ input[type=checkbox]{width:18px;height:18px}
 #markFace,#pickerTools button{margin-top:10px;width:100%}
 #applyFace{background:var(--lime);color:#111}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 4.5</strong><small>STUDIO RYSUNKU</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 5.0</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -430,7 +430,8 @@ function faceCandidates(img,group){
  const merged=front.slice();
  for(const p of locateFaces(img,960)){
  const supported=candidates.some(q=>same(q,p));
- if(!acceptable(p)&&!(p.n>=5&&Math.min(...p.cheeks)>10&&(supported||front.length||group)))continue;
+ const repeated=p.n>=6&&p.cheeks[0]+p.cheeks[1]>40&&candidates.some(q=>q.n>=4&&same(p,q)&&Math.min(...q.cheeks)>3);
+ if(!acceptable(p)&&!repeated&&!(p.n>=5&&Math.min(...p.cheeks)>10&&(supported||front.length||group)))continue;
  const i=merged.findIndex(q=>same(q,p));
  if(i<0)merged.push(p);
  else if(confidence(p)>confidence(merged[i]))merged[i]=p
@@ -816,9 +817,9 @@ function graphiteMap(){
  map[i]=clamp(depth)*(1-(warmPaper?.10:.36)*bg);
  if(portrait){
  const skin=portrait.skin[i]/255,hair=portrait.hair[i]/255,hi=portrait.paper[i];
- const local=clamp((portrait.wide?1.01:.76)*(hi-v)/(hi+18)+.93*(near-v)/(near+77)+.12*(far-v)/(far+78));
+ const local=clamp((portrait.wide?.92:.76)*(hi-v)/(hi+18)+.93*(near-v)/(near+77)+.12*(far-v)/(far+78));
  const wash=portrait.wide?.11*clamp((v-125)/65)*clamp(1-Math.abs(far-v)/23)*(1-portrait.foreground[i]/255):0;
- const shade=clamp(depth-wash+.15*clamp((233-far)/210)+.035*clamp((230-v)/65))*(1-bg)**1.17;
+ const shade=clamp(depth-wash+(texture?.19*clamp((228-near)/110)*clamp((225-far)/65):0)+.15*clamp((233-far)/210)+.035*clamp((230-v)/65))*(1-bg)**1.23;
  map[i]=shade+(local-shade)*skin+(clamp(.085+.94*(255-v)/255+.25*(near-v)/(near+70))-shade)*hair
  }
  }
@@ -860,26 +861,42 @@ function draftsman(){
  }
  if(portrait){
  const [a,b]=pts[pts.length>>1],z=(b|0)*sw+(a|0);
- const soft=portrait.skin[z]/255,detail=portrait.emphasis[z]/255,dist=background(a,b);
+ const soft=portrait.skin[z]/255,detail=portrait.emphasis[z]/255;
+ // A sustained light/dark boundary deserves a continuous line even when
+ // one side contains foliage. Short alternating texture cancels out.
+ let dist=background(a,b);
+ if(texture&&dist>.07&&p.s>19*U){
+ let delta=0,count=0;
+ for(let j=1;j<pts.length-1;j+=2){
+ const dx=pts[j+1][0]-pts[j-1][0],dy=pts[j+1][1]-pts[j-1][1];
+ const t=6*U/(Math.hypot(dx,dy)||1);
+ const [x,y]=pts[j];
+ if(x<7*U||y<7*U||x>=sw-7*U||y>=sh-7*U)continue;
+ delta+=luminance[((y+dx*t)|0)*sw+((x-dy*t)|0)]-luminance[((y-dx*t)|0)*sw+((x+dy*t)|0)];
+ count++
+ }
+ dist*=1-.88*clamp((Math.abs(delta)/(count||1)-49)/62)*clamp(p.s/(52*U))
+ }
  const hair=portrait.hair[z]/255;
  const center=portrait.face[z]/255,clothing=portrait.body[z]/255;
  const near=portraitDistance(a,b)<.76||clothing>.56;
  const strong=clamp((p.s/U-44)/70);
  const rim=strong*clamp((1-center)*1.8)*clamp((center+hair)*6);
- if(p.s<U*(15+190*dist*dist)&&detail<.25&&soft<.3)continue;
+ if(p.s<U*(12+115*dist*dist)&&detail<.25&&soft<.3)continue;
  const weight=1.22*(.62+.49*size+.16*rnd())*(1-.49*dist)*(1-.3*soft);
  const alpha=clamp((.56+.4*size)*((1-.92*dist)**1.25)*(1-soft*(.47+.37*center)+.10*detail-.62*hair+.33*rim));
  const phase=order===0?(near?(strong>.17?1:1.6):2):order===4?(near?2:1):1;
  const priority=order===0?rank(a,b)-Math.min(p.s*.34,115)-rim*75:rank(a,b);
- line(pts,weight,portrait.wide?alpha*(1-.83*soft*center):alpha,phase,priority);
+ line(pts,weight,portrait.wide?alpha*(1-.66*soft*center):alpha,phase,priority);
  if((size>.55||detail>.35)&&dist<.34&&alpha>.23){
  const theta=rnd()*Math.PI*2;
  line(pts.map(([m,n],j)=>[m+.63*U*Math.cos(theta+j*.11),n+.53*U*Math.sin(theta+j*.12)]),weight*.72,alpha*.50,6,key)
  }
  continue
  }
+ if(texture&&p.s<U*(13+140*bg*bg))continue;
  const w=(.54+.53*size+.23*rnd())*(penInput?1.44:1);
- line(pts,w,(penInput?.96:.56+.41*size)*(1-.36*bg),size>.48?1:2,key-p.s*.3);
+ line(pts,w,(penInput?.96:.56+.41*size)*(1-(texture?.81:.36)*bg),size>.48?1:2,key-p.s*.3);
  if((long||p.s>93*U)&&rnd()<.7){
  const a=rnd()*6.28;
  line(pts.map(([m,n],j)=>[m+U*(1.18*Math.cos(a)+.52*Math.sin(j*.21)),n+U*(1.25*Math.sin(a)+.45*Math.cos(j*.17))]),w*.74,.33,2,key+12)
@@ -890,6 +907,21 @@ function draftsman(){
  const tone=(x,y)=>x<1||x>=sw-1||y<1||y>=sh-1||x*scale+ox<0||y*scale+oy<0||x*scale+ox>=c.width||y*scale+oy>=c.height?0:map[(y|0)*sw+(x|0)];
  const R=Math.hypot(sw,sh)*.5;
  const style=$('lead').value,angle=+$('angle').value*Math.PI/180;
+  // Layer soft graphite under the fine pencil marks. Jittered overlapping
+ // dabs follow the same timing and pen order as the other strokes.
+ if(texture&&style==='graphite'){
+ const pitch=6.6*U,facePressure=Number($('portraitTone').value)/100;
+ for(let y=pitch/2;y<sh;y+=pitch)for(let x=pitch/2;x<sw;x+=pitch){
+ const a=x+(rnd()-.5)*pitch*.68,b=y+(rnd()-.5)*pitch*.68;
+ const v=tone(a,b);
+ if(v<.028)continue;
+ const avg=(v*2+tone(a+pitch,b)+tone(a-pitch,b)+tone(a,b+pitch)+tone(a,b-pitch))/6;
+ const radius=pitch*(2.2+.63*rnd()),alpha=clamp(pressure*avg*(portrait&&portrait.face[(b|0)*sw+(a|0)] > 0 ? .11*facePressure : .24));
+ if(alpha<.009)continue;
+ line([[a-U,b],[a+U,b]],1,alpha,3,rank(a,b)+rnd()*20);
+ Object.assign(paths.at(-1),{soft:radius,x:a,y:b,smudge:true})
+ }
+ }
  const passes=penInput?3:style==='ink'?2:3;
  for(let layer=0;layer<passes&&pressure>0;layer++){
  const theta=angle+[0,1.47,.085][layer],dx=Math.cos(theta),dy=Math.sin(theta);
@@ -913,7 +945,7 @@ function draftsman(){
  const side=row+jitter+U*(.56*Math.sin(t*.046/U+phase)+.37*(rnd()-.5));
  const x=sw/2+dx*t-dy*side,y=sh/2+dy*t+dx*side;
  const index=(y|0)*sw+(x|0);
- const q=tone(x,y)*(portrait?1-Math.max(portrait.skin[index]||0,portrait.hair[index]||0)/255:1);
+ const q=tone(x,y)*(texture&&style==="graphite"?.8:1)*(portrait?1-Math.max(portrait.skin[index]||0,portrait.hair[index]||0)/255:1);
  if(q<gate){if(pts.length)lift();continue}
  if(!pts.length)limit=7+Math.floor(rnd()*24);
  pts.push([x,y]);sum+=q;
@@ -968,6 +1000,32 @@ function draftsman(){
  }
 }
 
+// Estimate how much detail repeats within a neighbourhood. A solid edge
+// contributes little compared with a patch full of small alternating edges.
+let texture=null;
+function textureField(L,rgba,w,h){
+ const out=new Uint8Array(w*h),stride=w+1,integral=new Float32Array(stride*(h+1));
+ const step=Math.max(1,Math.round(Math.max(w,h)/600)),r=step*10;
+ for(let y=0;y<h;y++){
+ let row=0;
+ for(let x=0;x<w;x++){
+ const i=y*w+x,k=i*4;
+ const contrast=Math.abs(L[i]-L[x>=step?i-step:i])+Math.abs(L[i]-L[y>=step?i-step*w:i]);
+ const leaf=clamp((rgba[k+1]-rgba[k]+2)/14)*clamp((rgba[k+1]-rgba[k+2])/18);
+ row+=Math.min(1,contrast/47)+1.14*leaf;
+ integral[(y+1)*stride+x+1]=integral[y*stride+x+1]+row
+ }
+ }
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+ const a=Math.max(0,x-r),b=Math.min(w,x+r+1),t=Math.max(0,y-r)*stride,u=Math.min(h,y+r+1)*stride;
+ const avg=(integral[u+b]-integral[u+a]-integral[t+b]+integral[t+a])*stride/((b-a)*(u-t));
+ const i=y*w+x;
+ const protect=portrait?Math.max(portrait.face[i],portrait.hair[i],portrait.skin[i])/255:0;
+ const q=clamp((avg-.47)/.55);
+ out[i]=255*q*q*(3-2*q)*(1-protect)
+ }
+ return out
+}
 let warmPaper=false;
 function trace(img){
  const a=document.createElement('canvas'),ctx=a.getContext('2d'),k=Math.min(atelier()?3:1.8,Math.max(...$('format').value.split('x').map(Number))*.75/Math.max(img.width,img.height));
@@ -978,7 +1036,7 @@ function trace(img){
  for(let i=0;i<n;i++)L[i]=.299*rgba[i*4]+.587*rgba[i*4+1]+.114*rgba[i*4+2];
  const d=+$('detail').value;
  const line=illustration();
- portrait=null;
+ portrait=null;texture=null;
  if(atelier()){
  let white=0,neutral=0,quiet=0;
  for(let i=0;i<n;i+=9){if(L[i]>205)white++;if(Math.max(rgba[4*i],rgba[4*i+1],rgba[4*i+2])-Math.min(rgba[4*i],rgba[4*i+1],rgba[4*i+2])<=12)quiet++;if(Math.abs(rgba[4*i]-rgba[4*i+2])<5)neutral++}
@@ -989,6 +1047,7 @@ function trace(img){
  if(portrait){
  penInput=drawingInput=warmPaper=false;portraitFields(L,rgba)
  }
+ if(source&&!drawingInput&&!warmPaper)texture=textureField(L,rgba,w,h);
  luminance=L.slice()
  }
  let dark=0,light=0;
@@ -1009,6 +1068,17 @@ function trace(img){
  for(let i=1;i<n-1;i++)tmp[i]=(L[i-1]+2*L[i]+L[i+1])/4;
  for(let i=w;i<n-w;i++)L[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])/4
  if(j===0)fine=L.slice()
+ }
+ if(texture){
+ const sharp=L.slice();
+ for(let j=0;j<15;j++){
+ for(let i=1;i<n-1;i++)tmp[i]=(L[i-1]+2*L[i]+L[i+1])/4;
+ for(let i=w;i<n-w;i++)L[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])/4
+ }
+ for(let i=0;i<n;i++){
+ const blur=(.28+.72*texture[i]/255)*(1-(portrait?portrait.face[i]/255:0))*(1-d*.004);
+ L[i]=sharp[i]+(L[i]-sharp[i])*blur
+ }
  }
  if(portrait)for(let i=0;i<n;i++)L[i]+=.65*portrait.emphasis[i]/255*(fine[i]-L[i]);
  if(focus&&!atelier())for(let y=Math.max(0,Math.floor(fy*h-localRadius));y<Math.min(h,fy*h+localRadius);y++)
@@ -1075,7 +1145,7 @@ function trace(img){
  for(const [x,y] of p)peak=Math.max(peak,mag[y*w+x]);
  const exact=portrait&&portrait.emphasis[i]>80;
  if(exact&&peak>8&&p.length>=Math.max(3,min*.31))add(curve(p,2));
- else if(peak>=(drawingInput?34:18)*(1.55-d*.011)&&p.length>=min*(1+.55*bg))add(curve(p,p.length>39?3:2));
+ else if(peak>=(drawingInput?34:18)*(1.55-d*.011)&&p.length>=min*(1+.55*bg))add(curve(p,p.length>39?(texture?4:3):2));
  continue
  }
  const minLength=(62-.54*d)*(1+bg*2.55)*(precise?.27:1);
@@ -1155,7 +1225,15 @@ function fadeAt(x,y){
  return dist*(1-.89*portrait.body[i]/255)
 }
 let cleanLevel=.65;
-const background=(x,y)=>$('focusMode').selectedIndex===2?0:fadeAt(x,y)*cleanLevel;
+function background(x,y){
+ if($('focusMode').selectedIndex===2)return 0;
+ const base=fadeAt(x,y);
+ if(!texture)return base*cleanLevel;
+ const i=Math.max(0,Math.min(sh-1,y|0))*sw+Math.max(0,Math.min(sw-1,x|0));
+ const noise=texture[i]/255;
+ const rim=clamp((Math.hypot(x/sw-.5,y/sh-.52)-.42)*4);
+ return cleanLevel*clamp(base+(1-base)*(.97*noise+.23*rim))
+}
 function curve(points,step){
  // Resample quadratic Bézier arcs through the midpoints of adjacent segments.
  const result=[points[0]],knots=[points[0]];
@@ -1391,6 +1469,13 @@ function reset(){
 const clamp=t=>Math.max(0,Math.min(1,t));
 let luminance=null;
 // Fixed paper tooth with feathered edges. Reuse the brush for both exposures.
+const graphiteTip=document.createElement('canvas');
+graphiteTip.width=graphiteTip.height=48;
+{
+ const g=graphiteTip.getContext('2d'),grad=g.createRadialGradient(24,24,0,24,24,24);
+ for(let i=0;i<=12;i++)grad.addColorStop(i/12,'rgba(24,23,28,'+(1-(i/12)**2)**3+')');
+ g.fillStyle=grad;g.fillRect(0,0,48,48)
+}
 const chalk=document.createElement('canvas');
 function makeChalk(){
  chalk.width=chalk.height=32;
@@ -1408,7 +1493,7 @@ function pencilStroke(ctx,p,t){
  if(p.soft){
  const alpha=ctx.globalAlpha,r=p.soft;
  ctx.globalAlpha=alpha*clamp(t/p.s);
- ctx.drawImage(chalk,p.x-r,p.y-r,2*r,2*r);
+ ctx.drawImage(p.smudge?graphiteTip:chalk,p.x-r,p.y-r,2*r,2*r);
  ctx.globalAlpha=alpha;return
  }
  const a=p.points,D=p.distance,width=ctx.lineWidth,alpha=ctx.globalAlpha;
@@ -1426,7 +1511,7 @@ function pencilStroke(ctx,p,t){
  let j=1,x=a[0][0],y=a[0][1];
  for(let k=0;k<groups&&k*p.s/groups<t;k++){
  const end=Math.min(t,(k+1)*p.s/groups);
- const m=(k+.5)/groups,q=.54+.46*Math.pow(Math.sin(Math.PI*m),.62);
+ const m=(k+.5)/groups,q=(texture&&!p.graphite?.92+.12*Math.sin(a[0][0]*.1+3*m):1)*(.54+.46*Math.pow(Math.sin(Math.PI*m),.62));
  ctx.lineWidth=width*q;ctx.globalAlpha=illustration()?alpha:alpha*q*(.91+.09*Math.sin(1.7*k+a[0][0]));
  ctx.beginPath();ctx.moveTo(x,y);
  while(j<a.length&&D[j]<=end){[x,y]=a[j++];ctx.lineTo(x,y)}
