@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
  header small{font-size:9px}strong{font-size:20px}#stage{border-radius:8px}
 }
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 3.1</strong><small>STUDIO RYSUNKU</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 3.2</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Górskie jezioro</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -66,6 +66,17 @@ input[type=checkbox]{width:18px;height:18px}
 <label for="inputType">Materiał źródłowy</label>
 <select id="inputType"><option value="auto">Rozpoznaj automatycznie</option><option value="photo">Zdjęcie</option><option value="ink">Białe linie na czerni</option></select>
 <p id="lineHint"></p>
+<label for="rhythm">Przebieg animacji</label>
+<select id="rhythm"><option value="scene">Żywa ilustracja</option><option value="slow">Powolne rysowanie</option></select>
+<div id="motionTools">
+<label class="row spread" for="reveal">Czas rysowania <output id="revealV"></output></label>
+<input id="reveal" type="range" min="10" max="90" value="24">
+<label class="row spread" for="wobble">Drganie kreski <output id="wobbleV"></output></label>
+<input id="wobble" type="range" min="0" max="100" value="54">
+<label class="row spread" for="push">Zbliżenie <output id="pushV"></output></label>
+<input id="push" type="range" min="0" max="10" step=".5" value="4">
+<button id="previewMotion" type="button" style="width:100%;margin-top:12px">Zobacz ruch po narysowaniu</button>
+</div>
 </div>
 <label for="format">Format filmu</label>
 <select id="format">
@@ -76,7 +87,7 @@ input[type=checkbox]{width:18px;height:18px}
 <option value="1080x1080">Kwadrat · 1080 × 1080</option>
 </select>
 <div class="row"><select aria-label="Kadrowanie" id="crop"><option>Dopasuj</option><option>Wypełnij</option></select>
-<select id="duration" aria-label="Długość filmu"><option value="10">10 sekund</option><option value="15">15 sekund</option><option value="30">30 sekund</option><option value="60">60 sekund</option><option value="90" selected>1 min 30 s</option></select></div>
+<select id="duration" aria-label="Długość filmu"><option value="10">10 sekund</option><option value="15">15 sekund</option><option value="30" selected>30 sekund</option><option value="60">60 sekund</option><option value="90">1 min 30 s</option></select></div>
 <label class="row spread" for="pens">Liczba ołówków <output id="pv"></output></label>
 <input id="pens" type="range" min="1" max="5" value="1">
 <label class="row spread" for="delay">Odstęp między startami <output id="delayV"></output></label>
@@ -97,11 +108,11 @@ input[type=checkbox]{width:18px;height:18px}
 </div>
 <details open><summary>Kontury</summary>
 <label class="row spread" for="detail">Liczba detali <output id="dv"></output></label>
-<input id="detail" type="range" min="0" max="100" value="51">
+<input id="detail" type="range" min="0" max="100" value="58">
 <label class="row spread" for="width">Grubość konturu <output id="wv"></output></label>
 <input id="width" type="range" min="0.6" max="6" step=".1" value="2.6">
 <label for="order">Kolejność rysowania</label>
-<select id="order"><option>Najpierw główny obiekt</option><option>Od środka</option><option>Od góry</option><option>Od lewej</option></select>
+<select id="order"><option>Najpierw główny obiekt</option><option>Od środka</option><option>Od góry</option><option>Od lewej</option><option selected>Od tła do postaci</option></select>
 </details><hr><button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></svg>Eksportuj film</button>
 <a id="link" hidden>Pobierz film</a><p id="note">30 kl./s · bez dźwięku. Podczas eksportu pozostaw kartę otwartą.</p>
 </aside></main>
@@ -235,7 +246,16 @@ function trace(img){
  dir[i]=Math.abs(x)>2.414*Math.abs(y)?1:Math.abs(y)>2.414*Math.abs(x)?w:x*y>0?w+1:w-1
  }
  threshold=Math.min(peak*.5,2+37*(1-d/100)**2);
- for(let i=2*w;i<n-2*w;i++)if(mag[i]>threshold*.46&&mag[i]>=mag[i-dir[i]]&&mag[i]>mag[i+dir[i]])edge[i]=1;
+ if(scene()){
+ // Compare gradient strength along the actual normal instead of four rounded angles.
+ for(let i=2*w;i<n-2*w;i++){
+ const m=mag[i];if(m<=threshold*.32)continue;
+ const x=L[i+1]-L[i-1],y=L[i+w]-L[i-w],ax=Math.abs(x),ay=Math.abs(y);
+ const step=ax>ay?1:w,diag=x*y>0?w+1:(step===1?1-w:w-1);
+ const t=Math.min(ax,ay)/Math.max(ax,ay);
+ if(m>=(1-t)*mag[i-step]+t*mag[i-diag]&&m>(1-t)*mag[i+step]+t*mag[i+diag])edge[i]=1
+ }
+ }else for(let i=2*w;i<n-2*w;i++)if(mag[i]>threshold*.46&&mag[i]>=mag[i-dir[i]]&&mag[i]>mag[i+dir[i]])edge[i]=1;
  }
  const neighbors=[1,-1,w,-w,w+1,w-1,-w+1,-w-1];
  function walk(i){
@@ -264,9 +284,9 @@ function trace(img){
  }
  if(line){
  const min=(68-.59*d)*(1+bg*.66)*(precise?.32:1);
- if(p.length<min)continue;
+ if(p.length<(scene()?min*.42:min))continue;
  const span=Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1]);
- if(span<p.length*.38&&p.length<min*2.9)continue;
+ if(span<p.length*.38&&p.length<min*(scene()?1.4:2.9))continue;
  add(curve(p,Math.max(2,Math.round((precise?3:7)+bg*5+(51-d)*.05))));
  continue
  }
@@ -348,7 +368,8 @@ function timing(t){
  return lengthSum
 }
 let pens=[];
-function drawingTime(){return duration-Math.min(3000,duration*.06)}
+const scene=()=>illustration()&&$('rhythm').value==='scene';
+function drawingTime(){return scene()?Math.round(duration*+$('reveal').value/100):duration-Math.min(3000,duration*.06)}
 const shadeStart=.43;
 function stagger(){return Math.min(+$('delay').value*1000,drawingTime()*.085)}
 function planPens(){
@@ -379,7 +400,7 @@ function advance(ms,endTime){
  ink.globalAlpha=1
 }
 function arrange(){
- const order=$('order').selectedIndex,staged=source&&order===0&&$('focusMode').selectedIndex!==2;
+ const order=$('order').selectedIndex,staged=source&&(order===0||order===4)&&$('focusMode').selectedIndex!==2;
  for(const p of paths){
  const [x,y]=p.points[0],[mx,my]=p.points[Math.floor(p.points.length/2)];
  const bg=source?background(mx,my):0,shade=p.priority>=0;
@@ -391,11 +412,15 @@ function arrange(){
  p.weight=.75+.25*Math.min(1,p.s/86);
  p.opacity=.91+.09*Math.min(1,p.s/90)
  }
- p.key=[p.priority,Math.hypot(x-(c.width/2-ox)/scale,y-(c.height/2-oy)/scale),y,x][order]
+ if(order===4){
+ const central=source&&my>sh*(fy-.21)&&$('focusMode').selectedIndex!==2&&Math.hypot((mx/sw-fx)/.32,(my/sh-fy)/.47)<1;
+ p.phase=central?2:0;
+ p.key=source?(central?-my:mx):p.priority
+ }else p.key=[p.priority,Math.hypot(x-(c.width/2-ox)/scale,y-(c.height/2-oy)/scale),y,x][order]
  }
  paths.sort((a,b)=>(staged?a.phase-b.phase:0)||a.key-b.key);
  // Continue with nearby outlines, keeping the large forms first.
- if(staged)for(let i=1;i<paths.length;i++){
+ if(staged&&order!==4)for(let i=1;i<paths.length;i++){
  const [x,y]=paths[i-1].points.at(-1);
  let best=i,score=Infinity;
  for(let j=i;j<Math.min(i+22,paths.length)&&paths[j].phase===paths[i].phase;j++){
@@ -535,11 +560,52 @@ function sketch(){
  }
 }
 function clock(ms){return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')}
+// Alternate between two drawings. A continuous displacement field keeps
+// adjoining strokes connected and gives the same frame after seeking.
+const alternate=document.createElement('canvas');
+let cachedInk=false;
+function secondDrawing(){
+ if(cachedInk)return alternate;
+ alternate.width=c.width;alternate.height=c.height;
+ const ctx=alternate.getContext('2d',{alpha:false});
+ ctx.fillStyle='black';ctx.fillRect(0,0,c.width,c.height);transform(ctx);
+ const unit=Math.max(c.width,c.height)/1920/scale;
+ const strength=+$('wobble').value*.021*unit;
+ function vertex(x,y){
+ const a=x/unit,b=y/unit;
+ ctx.lineTo(x+strength*(Math.sin(.034*a+.053*b)+.52*Math.cos(.094*a-.077*b)),
+ y+strength*(Math.cos(.028*b-.047*a)+.52*Math.sin(.096*b+.053*a)))
+ }
+ for(const p of paths){
+ ctx.beginPath();ctx.lineWidth=+$('width').value*unit*p.weight*1.04;ctx.globalAlpha=p.opacity;
+ let last;
+ for(const pt of p.points){
+ const [x,y]=pt;
+ if(last){
+ const dx=x-last[0],dy=y-last[1],steps=Math.ceil(Math.hypot(dx,dy)/(9*unit));
+ for(let j=1;j<steps;j++)vertex(last[0]+dx*j/steps,last[1]+dy*j/steps)
+ }
+ vertex(x,y);last=pt
+ }
+ ctx.stroke()
+ }
+ cachedInk=true;return alternate
+}
+function holdScene(ms){
+ const elapsed=ms-drawingTime(),t=clamp(elapsed/(duration-drawingTime()));
+ const zoom=1+t*(+$('push').value/100);
+ const layer=+$('wobble').value&&Math.floor(elapsed*.003+1e-7)%2?secondDrawing():base;
+ g.setTransform(zoom,0,0,zoom,c.width*(1-zoom)/2,c.height*(1-zoom)/2);
+ g.drawImage(layer,0,0);
+ g.setTransform(1,0,0,1,0,0)
+}
+
 function draw(ms,force=false){
  const rewind=force||ms<+seek.value||(pens.length>1&&ms>=drawingTime()&&+seek.value<drawingTime());
  seek.value=ms;$('now').textContent=clock(ms);
  if(rewind)reset();
  advance(ms,drawingTime());
+ if(scene()&&ms>=drawingTime()){holdScene(ms);return}
  g.setTransform(1,0,0,1,0,0);g.drawImage(base,0,0);
  g.save();transform(g);
  for(const pen of pens){
@@ -566,8 +632,21 @@ function play(from){
  raf=requestAnimationFrame(frame)
 }
 function refresh(run=false,rebuild=true){
- pause();clearLink();
- if(rebuild){paths=[];source?trace(source):demo();if(source&&illustration())joinLines();setup()}
+ pause();clearLink();cachedInk=false;
+ if(rebuild){paths=[];source?trace(source):demo();if(source&&illustration()){
+ joinLines();
+ if(scene()&&!originalInk){
+ const keep=paths.filter(p=>{
+ const [x,y]=p.points[Math.floor(p.points.length/2)];
+ const focus=$('focusMode').selectedIndex!==2&&Math.hypot(x-fx*sw,y-fy*sh)<.11*Math.min(sw,sh);
+ const min=(73-.65*Number($('detail').value))*(focus?.31:1+background(x,y)*.72);
+ const [a,b]=p.points[0],[u,v]=p.points.at(-1);
+ return p.s>min&&(Math.hypot(a-u,b-v)>.34*p.s||p.s>min*3.1)
+ });
+ if(keep.length)paths=keep
+ }
+ }
+ setup()}
  arrange();
  if(!illustration())sketch();
  $('inputType').disabled=!source||busy;
@@ -577,7 +656,11 @@ function refresh(run=false,rebuild=true){
  $('save').disabled=$('play').disabled=$('restart').disabled=!paths.length;
  if(run&&paths.length)play(0);else showPoster()
 }
-const settings={line:{width:2.6,detail:51},pencil:{width:1.8,detail:51}};
+const settings={line:{width:2.6,detail:58},pencil:{width:1.8,detail:51}};
+$('previewMotion').onclick=()=>play(Math.max(0,drawingTime()-450));
+$('rhythm').onchange=()=>{
+ $('order').selectedIndex=scene()?4:0;labels();refresh()
+};
 let previousStyle='line';
 $('styleMode').onchange=()=>{
  for(const id of ['width','detail']){
@@ -585,6 +668,7 @@ $('styleMode').onchange=()=>{
  $(id).value=settings[$('styleMode').value][id]
  }
  previousStyle=$('styleMode').value;
+ $('order').selectedIndex=scene()?4:0;
  labels();refresh()
 };
 $('inputType').onchange=()=>refresh();
@@ -596,6 +680,10 @@ function labels(){
  $('delay').disabled=+$('pens').value===1; $('previewPencil').disabled=!(+$('pressure').value)&&!busy;
  $('cv').textContent=$('clean').value+'%';
  duration=+$('duration').value*1000;seek.max=duration;$('end').textContent=clock(duration);
+ $('motionTools').hidden=!scene();
+ $('revealV').textContent=(drawingTime()/1000).toLocaleString('pl-PL')+' s';
+ $('wobbleV').textContent=$('wobble').value+'%';
+ $('pushV').textContent=$('push').value+'%';
  const count=+$('pens').value;
  $('pv').textContent=count;$('delayV').textContent=count===1?'—':(stagger()/1000).toLocaleString('pl-PL',{maximumFractionDigits:2})+' s';
  $('starts').textContent=count===1?'Jeden ołówek rysuje kolejne linie.':'Start kolejnych kresek po '+Array.from({length:count-1},(_,i)=>((i+1)*stagger()/1000).toLocaleString('pl-PL',{maximumFractionDigits:2})).join(' · ')+' s.';
@@ -603,7 +691,7 @@ function labels(){
 $('play').onclick=()=>raf?pause():play(showingPoster?0:+seek.value);
 $('restart').onclick=()=>play(0);
 seek.oninput=()=>{showingPoster=false;stopPicking();pause();draw(+seek.value,true)};
-for(const id of ['pressure','detail','width','clean','pens','delay']){
+for(const id of ['wobble','reveal','push','pressure','detail','width','clean','pens','delay']){
  $(id).oninput=labels;
  $(id).onchange=()=>{labels();refresh(false,id==='detail'||id==='clean')}
 }
@@ -614,7 +702,7 @@ $('full').hidden=!document.fullscreenEnabled;
 let manualFormat=false;
  $('format').addEventListener('change',()=>manualFormat=true);
  function selectPoint(){
- pause();clearLink();picking=true;$('focusMode').selectedIndex=1;
+ pause();clearLink();cachedInk=false;picking=true;$('focusMode').selectedIndex=1;
  $('stage').classList.add('picking');$('stage').scrollIntoView({block:'center'});
  draw(0,true);g.drawImage(source,ox,oy,sw*scale,sh*scale);
  statusEl.textContent='Dotknij osoby lub obiektu, od którego zacząć rysunek.';
