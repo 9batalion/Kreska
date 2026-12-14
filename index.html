@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
 #markFace,#pickerTools button{margin-top:10px;width:100%}
 #applyFace{background:var(--lime);color:#111}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 6.2</strong><small>STUDIO RYSUNKU</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 6.3</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -65,7 +65,25 @@ input[type=checkbox]{width:18px;height:18px}
 <button id="upload"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v6h18v-6"/></svg>Wybierz zdjęcie</button>
 <p>Możesz też przeciągnąć plik na stronę. Zdjęcie zostaje na Twoim urządzeniu.</p>
 <hr>
-<h3>Szkic na papierze</h3>
+<label for="material">Styl animacji</label>
+<select id="material"><option value="sketch">Szkic na papierze</option><option value="wash">Atrament</option><option value="sand">Piach</option></select>
+<div id="washTools" hidden>
+<p>Plamy atramentu łączą się na papierze i odsłaniają obraz.</p>
+<label for="washColor">Kolor atramentu</label>
+<select id="washColor"><option value="17,24,32">Czerń</option><option value="19,51,97">Indygo</option><option value="84,43,23">Sepia</option></select>
+<label class="row spread" for="spread">Rozlewanie <output id="spreadV">70%</output></label>
+<input id="spread" type="range" min="0" max="100" value="70">
+<label class="row"><input type="checkbox" id="reverseWash">Odwróć animację</label>
+</div>
+<div id="sandTools" hidden>
+<p>Wiatr nanosi ziarna na jasny piasek. Po chwili gotowy obraz może się rozwiać.</p>
+<label class="row spread" for="grain">Wielkość ziaren <output id="grainV">45%</output></label>
+<input id="grain" type="range" min="0" max="100" value="45">
+<label class="row spread" for="wind">Siła podmuchów <output id="windV">55%</output></label>
+<input id="wind" type="range" min="0" max="100" value="55">
+<label class="row"><input type="checkbox" id="scatter" checked>Rozwiej piasek na końcu</label>
+</div>
+<div id="sketchHead">
 <div id="atelierTools">
 <label for="lead">Technika</label>
 <select id="lead"><option value="graphite">Grafit na papierze</option><option value="ink">Cienkopis na bieli</option></select>
@@ -93,10 +111,10 @@ input[type=checkbox]{width:18px;height:18px}
 <option value="loose">Nieregularne w każdym szkicu</option>
 <option value="full">Pełny kadr</option>
 </select>
-<label class="row spread" for="vignette">Szerokość winiety <output id="vignetteV"></output></label>
+</div><label class="row spread" for="vignette">Szerokość winiety <output id="vignetteV"></output></label>
 <input id="vignette" type="range" min="0" max="25" step="1" value="9">
 <label class="row"><input type="checkbox" id="inverse">Odwróć kolory</label>
-<label for="rhythm">Przebieg animacji</label>
+<div id="sketchMotion"><label for="rhythm">Przebieg animacji</label>
 <select id="rhythm"><option value="scene">Żywy szkic</option><option value="slow">Powolne rysowanie</option></select>
 <div id="motionTools">
 <label class="row spread" for="reveal">Czas rysowania <output id="revealV"></output></label>
@@ -107,7 +125,7 @@ input[type=checkbox]{width:18px;height:18px}
 <input id="push" type="range" min="0" max="10" step=".5" value="1.5">
 <button id="previewMotion" type="button" style="width:100%;margin-top:12px">Zobacz ruch po narysowaniu</button>
 </div>
-<label for="format">Format filmu</label>
+</div><label for="format">Format filmu</label>
 <select id="format">
 <option value="1920x1080">YouTube · Full HD 16:9</option>
 <option value="1080x1920">Shorts · Full HD 9:16</option>
@@ -117,7 +135,7 @@ input[type=checkbox]{width:18px;height:18px}
 </select>
 <div class="row"><select aria-label="Kadrowanie" id="crop"><option>Dopasuj</option><option>Wypełnij</option></select>
 <select id="duration" aria-label="Długość filmu"><option value="10">10 sekund</option><option value="15">15 sekund</option><option value="30" selected>30 sekund</option><option value="60">60 sekund</option><option value="90">1 min 30 s</option></select></div>
-<label class="row spread" for="pens">Liczba ołówków <output id="pv"></output></label>
+<div id="sketchTail"><label class="row spread" for="pens">Liczba ołówków <output id="pv"></output></label>
 <input id="pens" type="range" min="1" max="5" value="1">
 <label class="row spread" for="delay">Odstęp między startami <output id="delayV"></output></label>
 <input id="delay" type="range" min=".5" max="6" step=".5" value="3">
@@ -143,7 +161,7 @@ input[type=checkbox]{width:18px;height:18px}
 <input id="detail" type="range" min="0" max="100" value="63">
 <label class="row spread" for="width">Grubość konturu <output id="wv"></output></label>
 <input id="width" type="range" min="0.6" max="6" step=".1" value="1.9">
-</details><hr><button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></svg>Eksportuj film</button>
+</details></div><hr><button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></svg>Eksportuj film</button>
 <a id="link" hidden>Pobierz film</a><p id="note">30 kl./s · bez dźwięku. Podczas eksportu pozostaw kartę otwartą.</p>
 </aside></main>
 <script>
@@ -1491,11 +1509,157 @@ function finishFrame(){
  }
  g.restore()
 }
+let materialFrame=null;
+const material=()=>$('material').value;
+function switchTools(){
+ const sketch=material()==='sketch';
+ for(const id of ['sketchHead','sketchMotion','sketchTail'])$(id).hidden=!sketch;
+ $('washTools').hidden=material()!=='wash';
+ $('sandTools').hidden=material()!=='sand';
+}
+$('material').onchange=()=>{switchTools();refresh(true)};
+for(const id of ['spread','grain','wind']){
+ $(id).oninput=()=>$(id+'V').textContent=$(id).value+'%';
+ $(id).onchange=()=>refresh(true);
+}
+for(const id of ['washColor','reverseWash','scatter'])$(id).onchange=()=>refresh(true);
+
+// A fixed absorption field keeps the paper fibres and grain trajectories
+// identical when seeking, playing in real time or exporting offline.
+function prepareMaterial(img){
+ const [w,h]=$('format').value.split('x').map(Number),n=w*h;
+ c.width=w;c.height=h;
+ $('stage').style.aspectRatio=w+'/'+h;
+ $('stage').style.maxHeight='60vh';
+ $('stage').style.width='min(100%, '+60*w/h+'vh)';
+ const fit=($('crop').selectedIndex?Math.max:Math.min)(w/img.width,h/img.height);
+ const W=fit*img.width,H=fit*img.height,X=(w-W)/2,Y=(h-H)/2;
+ g.fillStyle='white';g.fillRect(0,0,w,h);
+ g.imageSmoothingQuality='high';g.drawImage(img,X,Y,W,H);
+ const frame=g.getImageData(0,0,w,h),pixels=frame.data,lum=new Uint8Array(n);
+ const tone=new Float32Array(n),paper=new Uint8Array(n);
+ let seed=87317;
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ const smooth=t=>t*t*(3-2*t);
+ function noise(pitch){
+ const cols=Math.ceil(w/pitch)+2;
+ const grid=Float32Array.from({length:cols*(Math.ceil(h/pitch)+2)},()=>rand()-.5);
+ return (x,y)=>{
+ const a=x/pitch,b=y/pitch,i=(a|0)+(b|0)*cols,u=smooth(a%1),v=smooth(b%1);
+ return (grid[i]*(1-u)+grid[i+1]*u)*(1-v)+(grid[i+cols]*(1-u)+grid[i+cols+1]*u)*v
+ }
+ }
+ const sand=material()==='sand',unit=Math.max(w,h)/1920;
+ const cloud=noise(148*unit),pool=noise(48*unit),wick=noise(14*unit),fibre=noise(4*unit);
+ for(let i=0;i<n;i++)lum[i]=.26*pixels[4*i]+.64*pixels[4*i+1]+.10*pixels[4*i+2];
+ const r=Math.max(2,Math.round(4*unit)),edge=Math.min(w,h,W,H);
+ for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
+ const f=cloud(x,y)+.52*pool(x,y)+.28*wick(x,y)+.16*fibre(x,y);
+ const grit=rand()-.5;
+ paper[i]=sand?205+f*15+grit*36:243+f*8+grit*10;
+ const margin=Math.min(x-X,X+W-x,y-Y,Y+H-y)/edge;
+ if(margin<0)continue;
+ const v=lum[i],near=x>=r&&x<w-r&&y>=r&&y<h-r?(lum[i-r]+lum[i+r]+lum[i-w*r]+lum[i+w*r])/4:v;
+ const d=clamp((239-v)/212+(near-v)/235);
+ const rim=smooth(clamp((margin+.055*f)/.066));
+ tone[i]=rim*clamp((sand?d: .68*d+.32*smooth(clamp((d-.30)*3)))+.11*f*d+.07*grit*d)
+ }
+ return sand?sandFrames(frame,paper,tone,rand,unit):washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre)
+}
+function washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre){
+ const {width:w,height:h,data:pix}=frame,arrival=new Float32Array(w*h);
+ const spread=+$('spread').value/100,reverse=$('reverseWash').checked;
+ const color=$('washColor').value.split(',').map(Number);
+ const drops=[[.48,.5,0],[.28,.61,.12],[.67,.37,.17],[.36,.25,.25],[.73,.72,.3],[.17,.35,.36],[.86,.52,.44],[.48,.81,.39]];
+ let last=0,first=Infinity;
+ for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
+ const u=x/w,v=y/h;
+ let time=2;
+ for(let j=0;j<drops.length;j++){
+ const [a,b,start]=drops[j],dx=(u-a)*w/(1920*unit),dy=(v-b)*h/(1920*unit);
+ const t=start+1.88*Math.sqrt(dx*dx+dy*dy);
+ if(t<time)time=t
+ }
+ const capillary=.21*cloud(x,y)+.105*pool(x,y)+.05*wick(x,y)+.026*fibre(x,y)+.012*(rand()-.5);
+ const t=time+(.2+spread*1.35)*capillary*Math.min(1,time*6)-.045*tone[i];
+ arrival[i]=t;
+ if(tone[i]>.01){last=Math.max(last,t);first=Math.min(first,t)}
+ }
+ const span=Math.max(.01,last-first),bleed=.028+.095*spread;
+ for(let i=0;i<arrival.length;i++)arrival[i]=.005+.80*clamp((arrival[i]-first)/span);
+ return progress=>{
+ const time=reverse?1-progress:progress;
+ for(let i=0,k=0;i<tone.length;i++,k+=4){
+ const age=time-arrival[i],p=paper[i];
+ let ink=0;
+ if(age>0){
+ const wet=clamp(age/bleed),dry=clamp(age/.19);
+ const pool=4*wet*(1-wet);
+ ink=clamp(tone[i]*(.62+.38*dry)*clamp(wet*4)+pool*(.10+.42*tone[i])*Math.min(1,12*tone[i]))
+ }
+ pix[k]=p+5+(color[0]-p-5)*ink;
+ pix[k+1]=p+(color[1]-p)*ink;
+ pix[k+2]=p-11+(color[2]-p+11)*ink
+ }
+ g.putImageData(frame,0,0)
+ }
+}
+function sandFrames(frame,paper,tone,rand,unit){
+ const {width:w,height:h,data:pix}=frame;
+ const size=+$('grain').value/100,wind=+$('wind').value/100,scatter=$('scatter').checked;
+ const pitch=Math.max(1.05,(1.28+size*1.72)*unit);
+ const count=Math.ceil(w/pitch)*Math.ceil(h/pitch);
+ const grains=new Float32Array(count*7),basePixels=new Uint8ClampedArray(pix.length);
+ for(let i=0,k=0;i<paper.length;i++,k+=4){
+ const v=paper[i];basePixels[k]=v+26;basePixels[k+1]=v;basePixels[k+2]=v-45;basePixels[k+3]=255
+ }
+ let end=0;
+ for(let y=0;y<h;y+=pitch)for(let x=0;x<w;x+=pitch){
+ const a=x+rand()*pitch,b=y+rand()*pitch;
+ if(a>=w||b>=h)continue;
+ const d=tone[(b|0)*w+(a|0)];
+ if(d<.015||rand()>Math.sqrt(d)*1.25)continue;
+ const sway=.04*Math.sin(b/h*12)+.024*Math.sin(b/h*29+a/w*4);
+ grains[end++]=a;grains[end++]=b;
+ grains[end++]=clamp(.05+.83*a/w+sway+.11*rand());
+ grains[end++]=rand();
+ grains[end++]=(.16+.84*Math.sqrt(d))*(.89+.11*rand());
+ grains[end++]=Math.max(1,Math.round(pitch*(.78+.50*rand())));
+ grains[end++]=rand()-.5
+ }
+ return progress=>{
+ pix.set(basePixels);
+ const build=clamp(progress/(scatter?.63:.9)),gust=scatter?clamp((progress-.75)*4.3):0;
+ for(let i=0;i<end;i+=7){
+ const delay=grains[i+2],z=grains[i+3],j=grains[i+6];
+ const flight=clamp(1-(build-.63*delay)/(.14+.22*z)),away=clamp((gust-.53*delay)/(.14+.32*z));
+ if(flight===1||away===1)continue;
+ let x=grains[i],y=grains[i+1],strength=grains[i+4];
+ if(flight||away){
+ const t=away||flight,travel=t*t;
+ x+=(away?1:-1)*travel*w*(1.04+z*.44);
+ y+=h*(.04+wind*.22)*(j*travel+Math.sin(3.14*t)*(.52*Math.sin(7*t+grains[i+1]/h*8)+j*.34-.46));
+ strength*=1-travel*.7
+ }
+ x=Math.floor(x);y=Math.floor(y);
+ const width=grains[i+5];
+ if(x<0||y<0||x+width>=w||y+width>=h)continue;
+ for(let b=0;b<width;b++)for(let a=0;a<width;a++){
+ const k=((y+b)*w+x+a)*4;
+ const q=strength*(a+b===0?.73:a+b>=width?1:.91);
+ pix[k]+=(38-pix[k])*q;pix[k+1]+=(19-pix[k+1])*q;pix[k+2]+=(7-pix[k+2])*q
+ }
+ }
+ g.putImageData(frame,0,0)
+ }
+}
+
 let renderedAt=-1,seekFrame=0;
 function draw(ms,force=false){
  const rewind=force||ms<renderedAt;
  renderedAt=ms;
  seek.value=ms;$('now').textContent=clock(ms);
+ if(materialFrame){materialFrame(clamp(ms/duration));finishFrame();return}
  if(rewind)reset();
  advance(ms,drawingTime());
  if(scene()&&ms>=drawingTime()){holdScene(ms);finishFrame();return}
@@ -1514,7 +1678,10 @@ function pause(){
  cancelAnimationFrame(seekFrame);cancelAnimationFrame(raf);raf=seekFrame=0;$('play').ariaLabel='Odtwórz';$('play').innerHTML='<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4L20 12 7 20Z"/></svg>'
 }
 let showingPoster=false;
-function showPoster(){draw(duration,true);showingPoster=true}
+function showPoster(){
+ const t=material()==='sand'&&$('scatter').checked?.7:material()==='wash'&&$('reverseWash').checked?0:1;
+ draw(duration*t,true);showingPoster=true
+}
 function play(from){
  showingPoster=false;
  stopPicking();
@@ -1527,6 +1694,15 @@ function play(from){
 function refresh(run=false,rebuild=true){
  stopPicking();pause();clearLink();cachedInk=false;cleanLevel=+$('clean').value/100;
  if(!source)$('name').textContent='Przykład · Pawilon';
+ materialFrame=null;
+ if(material()!=='sketch'){
+ paths=[];draftBase=[];pens=[];portrait=texture=luminance=null;
+ materialFrame=prepareMaterial(source||pavilion());
+ $('size').textContent=c.width+' × '+c.height+' · 30 FPS';
+ $('save').disabled=$('play').disabled=$('restart').disabled=false;
+ if(run)play(0);else showPoster();
+ return
+ }
  if(rebuild){
  draftBase=[];paths=[];trace(source||pavilion());
  if(paths.length<14000)joinLines();
@@ -1714,7 +1890,7 @@ $('save').onclick=async()=>{
  try{
  let blob;try{blob=await encode()}catch{blob=await record()}
  let a=$('link'),ext=blob.type.includes('mp4')?'mp4':'webm';
- a.href=URL.createObjectURL(blob);a.download='Kreska-'+c.width+'x'+c.height+'-'+duration/1000+'s.'+ext;a.textContent='Pobierz '+ext.toUpperCase()+' · '+(blob.size/1e6).toFixed(1)+' MB';a.hidden=false;$('save').hidden=true;
+ a.href=URL.createObjectURL(blob);a.download='Kreska-'+({sketch:'Szkic',wash:'Atrament',sand:'Piach'}[material()])+'-'+c.width+'x'+c.height+'-'+duration/1000+'s.'+ext;a.textContent='Pobierz '+ext.toUpperCase()+' · '+(blob.size/1e6).toFixed(1)+' MB';a.hidden=false;$('save').hidden=true;
  statusEl.textContent='Film jest gotowy do pobrania.'
  }catch{statusEl.textContent='Eksport przerwany. Spróbuj w Chrome lub Safari i pozostaw kartę aktywną.'}
  finally{busy=false;controls.forEach(b=>b.disabled=false);labels();showPoster()}
