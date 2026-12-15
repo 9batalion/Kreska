@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
 #markFace,#pickerTools button{margin-top:10px;width:100%}
 #applyFace{background:var(--lime);color:#111}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 7.1</strong><small>STUDIO ANIMACJI</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 7.2</strong><small>STUDIO ANIMACJI</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -100,17 +100,14 @@ input[type=checkbox]{width:18px;height:18px}
 <label class="row"><input type="checkbox" id="reverseWash">Odwróć animację</label>
 </div>
 <div id="sandTools" hidden>
-<p>Wiatr nanosi ziarna na jasny piasek. Po chwili gotowy obraz może się rozwiać.</p>
-<label for="windSide">Kierunek wiatru</label>
-<select id="windSide"><option value="1">W prawo</option><option value="-1">W lewo</option></select>
+<p>Piasek sypie się z jednego punktu u góry i układa w obraz. Po krótkiej pauzie ziarna opadają pionowo.</p>
 <label class="row spread" for="grain">Wielkość ziaren <output id="grainV">45%</output></label>
 <input id="grain" type="range" min="0" max="100" value="45">
-<label class="row spread" for="wind">Siła podmuchów <output id="windV">55%</output></label>
-<input id="wind" type="range" min="0" max="100" value="55">
-<label class="row spread" for="slip">Osypywanie ziaren <output id="slipV">48%</output></label>
+<label class="row spread" for="origin">Położenie źródła <output id="originV">50%</output></label>
+<input id="origin" type="range" min="5" max="95" value="50">
+<label class="row"><input type="checkbox" id="scatter" checked>Osyp obraz na końcu</label>
+<label class="row spread" for="slip">Nieregularność opadania <output id="slipV">48%</output></label>
 <input id="slip" type="range" min="0" max="100" value="48">
-<p>Ziarna drżą i osuwają się małymi strużkami. Przy 0% pozostają stabilne po ułożeniu.</p>
-<label class="row"><input type="checkbox" id="scatter" checked>Rozwiej piasek na końcu</label>
 </div>
 <div id="sketchHead">
 <div id="atelierTools">
@@ -2034,11 +2031,11 @@ function switchTools(){
  $('sandTools').hidden=material()!=='sand';
 }
 $('material').onchange=()=>{switchTools();finishLabels();refresh(true)};
-for(const id of ['spread','grain','wind','tide','slip']){
+for(const id of ['spread','grain','origin','tide','slip']){
  $(id).oninput=()=>$(id+'V').textContent=$(id).value+'%';
  $(id).onchange=()=>refresh(true);
 }
-for(const id of ['washColor','reverseWash','scatter','echoTone','filament','weave','windSide'])$(id).onchange=()=>refresh(true);
+for(const id of ['washColor','reverseWash','scatter','echoTone','filament','weave'])$(id).onchange=()=>refresh(true);
 
 // A fixed absorption field keeps the paper fibres and grain trajectories
 // identical when seeking, playing in real time or exporting offline.
@@ -2128,7 +2125,7 @@ function washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre){
 }
 // Reuse one WebGL context across images. Only time changes between frames.
 let sandGPU=null;
-function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
+function sandRenderer(w,h,grains,end,basePixels,origin,slip,scatter){
  if(sandGPU===false)return null;
  try{
  if(!sandGPU){
@@ -2147,37 +2144,23 @@ function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
  layout(location=1) in vec4 info;
  uniform vec2 size;
  uniform vec4 controls;
- uniform float seconds,renderScale,direction;
+ uniform float renderScale;
  out float opacity;
  out float hue;
  void main(){
- float t=controls.x,wind=controls.y,slip=controls.z,scatter=controls.w;
- float delay=data.z,z=data.w,j=info.z,fault=info.w;
- float build=t/mix(.91,.635,scatter);
- float durationIn=.24+.17*z;
- float land=.57*delay+durationIn;
- float fly=clamp((land-build)/durationIn,0.,1.);
- float erosion=mix(delay,fault,slip*.58);
- float outTime=.702+.135*erosion+.043*j;
- float gust=scatter*clamp((t-outTime)/(.112+.027*z),0.,1.);
- if(fly>=1.||gust>=1.){gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;opacity=0.;hue=0.;return;}
+ float t=controls.x,origin=controls.y,slip=controls.z,scatter=controls.w;
+ // Normalized launch, flight and release times are shared with Canvas 2D.
+ float age=t/mix(.91,.635,scatter)-data.z;
+ float drop=scatter*max(0.,t-info.w);
+ if(age<=0.||drop>.175){gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;opacity=0.;hue=0.;return;}
+ float u=min(1.,age/data.w),j=info.z;
  vec2 p=data.xy/size;
- float weak=smoothstep(.22,.88,1.-fault+(.5-z)*.42);
- float loose=weak*slip*smoothstep(-.05,.15,build-land);
- float drift=sin(seconds*2.35+fault*14.+j*4.);
- float crack=smoothstep(outTime-.105,outTime+.055,t)*scatter;
- float fall=loose*(.001+.006*weak+.0014*drift+.34*crack*crack);
- p+=vec2(direction*fall*(.11+.42*j)+loose*.0015*drift,fall);
- float m=fly+gust;
- float wave=sin(p.y*8.+m*4.+delay*3.);
- float lift=sin(m*3.14159);
- float ripple=sin(p.y*18.+fault*5.+m*6.+t*9.);
- p.x+=direction*((gust*gust-fly*fly)*(1.12+.32*z)+wind*lift*(.036*ripple+.07*j));
- p.y+=m*m*j*.12+wind*lift*(.079*wave+.082*j-.051+.035*ripple)
-      -.014*wind*abs(sin(17.*m+z*2.))*lift;
+ float spread=u*u*u*(2.-u);
+ p.x=mix(origin,p.x,spread)+.035*j*u*(1.-u);
+ p.y=mix(-.006,p.y,u*(.22+.78*u))+drop*drop*(44.+14.*j);
  gl_Position=vec4(2.*p.x-1.,1.-2.*p.y,0.,1.);
- gl_PointSize=max(1.,info.y*1.41*renderScale);
- opacity=info.x*(1.-.53*m*m)*(1.-.26*crack);
+ gl_PointSize=max(1.,info.y*1.41*renderScale*(.48+.52*u));
+ opacity=info.x*(.23+.77*u*u);
  hue=j;
  }`);
  shader(gl.FRAGMENT_SHADER,`#version 300 es
@@ -2199,12 +2182,12 @@ function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
  for(let i=0;i<2;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,i*16)}
  gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  const loc=name=>gl.getUniformLocation(program,name);
- sandGPU={canvas,gl,buffer,sz:loc('size'),ctrl:loc('controls'),sec:loc('seconds'),resolution:loc('renderScale'),side:loc('direction')};
+ sandGPU={canvas,gl,buffer,sz:loc('size'),ctrl:loc('controls'),resolution:loc('renderScale')};
  canvas.addEventListener('webglcontextlost',()=>{sandGPU=false})
  }
- const {canvas,gl,sz,ctrl,sec,resolution,side}=sandGPU;
+ const {canvas,gl,sz,ctrl,resolution}=sandGPU;
  canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);
- gl.uniform1f(side,+$('windSide').value);gl.uniform2f(sz,w,h);gl.bufferData(gl.ARRAY_BUFFER,grains.subarray(0,end),gl.STATIC_DRAW);
+ gl.uniform2f(sz,w,h);gl.bufferData(gl.ARRAY_BUFFER,grains.subarray(0,end),gl.STATIC_DRAW);
  if(gl.getError()!==gl.NO_ERROR)throw Error('buffer');
  const bg=document.createElement('canvas');bg.width=w;bg.height=h;
  bg.getContext('2d').putImageData(new ImageData(basePixels,w,h),0,0);
@@ -2216,7 +2199,7 @@ function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
  if(canvas.width!==rw||canvas.height!==rh){canvas.width=rw;canvas.height=rh;gl.viewport(0,0,rw,rh)}
  gl.uniform1f(resolution,zoom);
  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
- gl.uniform4f(ctrl,t,wind,slip,Number(scatter));gl.uniform1f(sec,t*duration/1000);
+ gl.uniform4f(ctrl,t,origin,slip,Number(scatter));
  gl.drawArrays(gl.POINTS,0,end/8);
  g.drawImage(bg,0,0);g.drawImage(canvas,0,0,w,h);return true
  }
@@ -2225,8 +2208,8 @@ function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
 
 function sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick){
  const {width:w,height:h,data:pix}=frame;
- const size=+$('grain').value/100,wind=+$('wind').value/100,scatter=$('scatter').checked;
- const slip=+$('slip').value/100,dir=+$('windSide').value;
+ const size=+$('grain').value/100,origin=+$('origin').value/100,scatter=$('scatter').checked;
+ const slip=+$('slip').value/100;
  const pitch=Math.max(1.28,(1.46+size*1.84)*unit);
  const count=Math.ceil(w/pitch)*Math.ceil(h/pitch);
  const grains=new Float32Array(count*8),basePixels=new Uint8ClampedArray(pix.length);
@@ -2239,10 +2222,13 @@ function sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick){
  if(a>=w||b>=h)continue;
  const d=clamp((tone[(b|0)*w+(a|0)]-.042)*1.24);
  if(d<.015||rand()>Math.sqrt(d)*1.25)continue;
- const sway=.04*Math.sin(b/h*12)+.024*Math.sin(b/h*29+a/w*4);
+ // Pour from the base upwards, with overlapping streams and a gently sloped crest.
+ const depth=b/h,reach=Math.abs(a/w-origin);
+ const flight=.075+.15*Math.sqrt(depth)+.045*reach+.035*rand();
+ const start=.69*(.59*(1-depth)+.22*reach+.19*rand());
  grains[end++]=a;grains[end++]=b;
- grains[end++]=clamp(.05+.83*(dir===1?a/w:1-a/w)+sway+.11*rand());
- grains[end++]=rand();
+ grains[end++]=start;
+ grains[end++]=flight;
  grains[end++]=(.15+.91*Math.pow(d,.72))*(.89+.11*rand());
  grains[end++]=Math.max(1,Math.round(pitch*(.76+.56*rand())));
  grains[end++]=rand()-.5;
@@ -2250,53 +2236,33 @@ function sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick){
  // a narrow winding channel, with small deviations per grain.
  const bend=a+unit*(28*cloud(a,b)+16*pool(a,b)+5*wick(a,b));
  const fault=.48+.47*cloud(a,b)+.40*pool(Math.max(0,bend),b*.57)+.22*wick(a,b*.41);
- grains[end++]=clamp(fault+.18*(b/h-.5)+.1*(a/w-.5));
+ grains[end++]=.71+.108*((1-slip)*(1-depth)+slip*(.55*clamp(fault)+.45*rand()));
  }
- const accelerated=sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter);
+ // Fit the emission interval to the actual subject, even with empty margins.
+ let first=1,last=0;
+ for(let i=0;i<end;i+=8){
+ first=Math.min(first,grains[i+2]);
+ last=Math.max(last,grains[i+2]+grains[i+3])
+ }
+ const scale=.99/Math.max(.35,last-first);
+ for(let i=0;i<end;i+=8){
+ grains[i+2]=(grains[i+2]-first)*scale;
+ grains[i+3]*=scale
+ }
+ const accelerated=sandRenderer(w,h,grains,end,basePixels,origin,slip,scatter);
  return progress=>{
  if(accelerated&&accelerated(progress))return;
  pix.set(basePixels);
- const build=clamp(progress/(scatter?.63:.9)),gust=scatter?clamp((progress-.75)*4.3):0;
- const breakTime=scatter?clamp((progress-.61)/.36):clamp((progress-.81)/.19)*.40;
- const seconds=progress*duration/1000;
+ const time=progress/(scatter?.635:.91);
  for(let i=0;i<end;i+=8){
- const delay=grains[i+2],z=grains[i+3],j=grains[i+6];
- const flight=clamp(1-(build-.63*delay)/(.14+.22*z));
- const fault=grains[i+7],weak=clamp((.9-fault)*1.3);
- const away=clamp((gust-.53*(delay+slip*.45*(fault-delay)))/(.14+.32*z));
- if(flight===1||away===1)continue;
- let x=grains[i],y=grains[i+1],strength=grains[i+4];
- if(slip&&flight<.15&&away<1){
- // Small avalanches settle before the main release. Their position is
- // evaluated at absolute time, including on reverse seeks and export.
- const age=build-.63*delay-.14-.22*z;
- const loose=clamp((weak*slip+.18*slip-z)*4);
- if(loose>0){
- const tick=seconds*(.62+z*.31)+fault*3+j;
- const phase=tick-Math.floor(tick),roll=4*phase*(1-phase);
- const settle=clamp((age+.045)*12);
- const creep=settle*slip*loose*unit*clamp(1-flight/.15);
- x+=creep*(2*j+roll*(2+5*j));
- y+=creep*(3+roll*roll*(1+4*weak)+18*clamp(age*2)*weak);
- }
- const release=clamp((breakTime-.60*fault-.17*z)*3.3)*clamp(1-flight/.15);
- if(release>0){
- const fall=release*release*slip;
- const drop=h*fall*(.05+.43*weak+.24*z);
- x+=drop*(.06+.45*j+.10*wind);
- y+=drop;
- strength*=1-.38*fall
- }
- }
- if(flight||away){
- const t=away||flight,travel=t*t;
- const ripple=Math.sin(y/h*18+fault*5+t*6+progress*9);
- x+=dir*((away?1:-1)*travel*w*(1.12+z*.32)+wind*w*Math.sin(t*Math.PI)*(.036*ripple+.07*j));
- y+=h*(.04+wind*.22)*(j*travel+Math.sin(3.14*t)*(.52*Math.sin(7*t+grains[i+1]/h*8)+j*.34-.46+.16*ripple));
- strength*=1-travel*.7
- }
+ const age=time-grains[i+2],drop=scatter?Math.max(0,progress-grains[i+7]):0;
+ if(age<=0||drop>.175)continue;
+ const u=Math.min(1,age/grains[i+3]),j=grains[i+6];
+ let x=origin*w+(grains[i]-origin*w)*u*u*u*(2-u)+w*.035*j*u*(1-u);
+ let y=-.006*h+(grains[i+1]+.006*h)*u*(.22+.78*u)+h*drop*drop*(44+14*j);
+ const strength=grains[i+4]*(.23+.77*u*u);
  x=Math.floor(x);y=Math.floor(y);
- const width=grains[i+5];
+ const width=Math.max(1,Math.round(grains[i+5]*(.48+.52*u)));
  if(x<0||y<0||x+width>=w||y+width>=h)continue;
  for(let b=0;b<width;b++)for(let a=0;a<width;a++){
  const k=((y+b)*w+x+a)*4;
