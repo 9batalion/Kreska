@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
 #markFace,#pickerTools button{margin-top:10px;width:100%}
 #applyFace{background:var(--lime);color:#111}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 7.0</strong><small>STUDIO ANIMACJI</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 7.1</strong><small>STUDIO ANIMACJI</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -69,6 +69,16 @@ input[type=checkbox]{width:18px;height:18px}
 <select id="material"><option value="sketch">Szkic na papierze</option><option value="wash">Atrament</option><option value="sand">Piach</option></select>
 <div id="studioTools" hidden>
 <p id="studioHint"></p>
+<div id="threadTools" hidden>
+<label for="weave">Rozmieszczenie szpilek</label>
+<select id="weave"><option value="detail">Ramka i detale obrazu</option><option value="rim">Tylko ramka</option></select>
+<label for="filament">Kolor nici</label>
+<select id="filament"><option value="30,22,32">Grafit</option><option value="21,49,100">Granat</option><option value="124,28,40">Bordo</option></select>
+</div>
+<div id="echoTools" hidden>
+<label for="echoTone">Kolor fal</label>
+<select id="echoTone"><option value="119,242,242">Turkus</option><option value="255,213,143">Bursztyn</option><option value="251,250,255">Biel</option><option value="210,170,255">Lawenda</option></select>
+</div>
 <div id="terrainTools"><label for="terrain">Źródło poziomic</label><select id="terrain"><option value="photo">Zdjęcie lub teren generowany</option><option value="free">Teren generowany</option></select></div>
 <label class="row spread" for="density"><span id="densityLabel"></span><output id="densityV"></output></label>
 <input id="density" type="range" min="0" max="100">
@@ -91,6 +101,8 @@ input[type=checkbox]{width:18px;height:18px}
 </div>
 <div id="sandTools" hidden>
 <p>Wiatr nanosi ziarna na jasny piasek. Po chwili gotowy obraz może się rozwiać.</p>
+<label for="windSide">Kierunek wiatru</label>
+<select id="windSide"><option value="1">W prawo</option><option value="-1">W lewo</option></select>
 <label class="row spread" for="grain">Wielkość ziaren <output id="grainV">45%</output></label>
 <input id="grain" type="range" min="0" max="100" value="45">
 <label class="row spread" for="wind">Siła podmuchów <output id="windV">55%</output></label>
@@ -1530,7 +1542,7 @@ let materialFrame=null;
 const material=()=>$('material').value;
 // Mode metadata: title, density control, effect control, dark paper, description.
 const studio={
- thread:['Nić','Liczba przeplotów','Napięcie kontrastu',0,'Jedna nić biegnie między szpilkami. Najciemniejsze obszary zbierają najwięcej splotów.'],
+ thread:['Nić','Liczba przeplotów','Intensywność nici',0,'Jedna nić biegnie między szpilkami. Najciemniejsze obszary zbierają najwięcej splotów.'],
  roots:['Korzenie','Gęstość gałęzi','Grubość korzeni',0,'Sieć wyrasta od dołu i rozgałęzia się w kierunku ciemnych partii obrazu.'],
  paper:['Papier','Liczba warstw','Głębokość cienia',0,'Kolorowe wycinanki opadają na siebie od jasnych do ciemnych kształtów.'],
  dust:['Pył','Liczba drobin','Zawirowania',1,'Drobiny łączą się w obraz i rozpraszają. Początek i koniec tworzą pętlę.'],
@@ -1552,6 +1564,8 @@ function studioControls(){
  if(!m)return;
  $('studioHint').textContent=m[4];
  $('densityLabel').textContent=m[1];$('amountLabel').textContent=m[2];
+ $('threadTools').hidden=id!=='thread';
+ $('echoTools').hidden=id!=='echo';
  $('terrainTools').hidden=id!=='topo';
  $('cycleLabel').textContent=['echo','dust','topo'].includes(id)?'Liczba cykli':'Czas tworzenia';
  const loop=['echo','dust','topo'].includes(id);
@@ -1609,38 +1623,54 @@ function buildStudio(mode,frame,X,Y,W,H,rand){
  }
  }
  function thread(){
- const N=260,pins=[],edges=[],res=212,field=new Float32Array(res*res);
- for(let y=0;y<res;y++)for(let x=0;x<res;x++)field[y*res+x]=Math.pow(dark(x0+cw*x/res,y0+ch*y/res),1.35);
+ const rimOnly=$('weave').value==='rim',N=288,pins=[],edges=[];
+ const nx=Math.max(15,Math.round(300*cw/Math.max(cw,ch))),ny=Math.max(15,Math.round(300*ch/Math.max(cw,ch)));
+ const field=new Float32Array(nx*ny),paper='#f6f1e5';
+ const threadColor=$('filament').value;
+ const pin=(x,y)=>pins.push([x0+cw*(.026+.948*x/(nx-1)),y0+ch*(.026+.948*y/(ny-1)),x,y]);
  for(let j=0;j<N;j++){
  const q=j*4/N,u=q<1?q:q<2?1:q<3?3-q:0,v=q<1?0:q<2?q-1:q<3?1:4-q;
- pins.push([x0+cw*(.027+.946*u),y0+ch*(.027+.946*v),u*(res-1),v*(res-1)])
+ pin(u*(nx-1),v*(ny-1))
  }
- let current=0;const recent=new Int16Array(N).fill(-50);
+ // Preserve narrow dark features when reducing to the planning grid.
+ for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
+ const a=x0+cw*(x+.5)/nx,b=y0+ch*(y+.5)/ny,r=cw/(nx*3);
+ const v=dark(a,b),l=dark(a-r,b),u=dark(a,b-r),m=dark(a+r,b),n=dark(a,b+r);
+ const d=.65*(v+l+u+m+n)/5+.35*Math.max(v,l,u,m,n);
+ field[y*nx+x]=Math.pow(d,1.35);
+ if(!rimOnly&&rand()<.008+.063*d+.16*(Math.abs(l-m)+Math.abs(u-n)))pin(x,y)
+ }
+ let current=0;const recent=new Int32Array(pins.length).fill(-100);
+ const deposit=rimOnly?.065:.095;
  function scan(i,j,subtract){
  const a=pins[i],b=pins[j],dx=b[2]-a[2],dy=b[3]-a[3],L=Math.ceil(Math.max(Math.abs(dx),Math.abs(dy)));
+ if(L<5)return -1;
  let sum=0;
  for(let s=1;s<L;s++){
- const k=Math.round(a[2]+dx*s/L)+res*Math.round(a[3]+dy*s/L);
- if(subtract)field[k]=Math.max(-.35,field[k]-.068);
+ const k=Math.round(a[2]+dx*s/L)+nx*Math.round(a[3]+dy*s/L);
+ if(subtract)field[k]=Math.max(-.55,field[k]-deposit);
  else sum+=field[k]
  }
- return sum/Math.max(1,L)
+ return sum/(L-1)*Math.min(1,L/20)
  }
- for(let step=0;step<800+3400*D;step++){
+ for(let step=0;step<(rimOnly?850+3600*D:1900+7200*D);step++){
  let best=-1,score=-Infinity;
- for(let i=0;i<N;i+=2){
- const j=(i+step)%N,d=Math.abs(current-j);
- if(Math.min(d,N-d)<13||step-recent[j]<7)continue;
- const s=scan(current,j,false);
- if(s>score){best=j;score=s}
+ for(let i=0;i<94;i++){
+ const j=rimOnly?(i*3+step)%N:Math.floor(rand()*pins.length);
+ if(step-recent[j]<9||current===j)continue;
+ const quality=scan(current,j,false);
+ if(quality>score){best=j;score=quality}
  }
- if(best<0||score<.001)break;
+ if(best<0||score<-.035&&step>500)break;
  edges.push([pins[current],pins[best]]);scan(current,best,true);recent[current]=step;current=best
  }
- const col='rgba(25,19,30,'+(.11+.33*A)+')';
- return accumulate(edges,(ctx,[a,b])=>segment(ctx,a[0],a[1],b[0],b[1],col,1.08*unit),
- ctx=>{clear(ctx);ctx.fillStyle='#59463b';for(const [x,y] of pins){ctx.beginPath();ctx.arc(x,y,1.9*unit,0,tau);ctx.fill()}},
- ([a,b],u)=>segment(g,a[0],a[1],a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1]),col,unit))
+ const col='rgba('+threadColor+','+(.13+.45*A)+')';
+ return accumulate(edges,(ctx,[a,b])=>segment(ctx,a[0],a[1],b[0],b[1],col,1.14*unit),
+ ctx=>{clear(ctx,paper);ctx.fillStyle='#705d4a';for(let i=0;i<N;i++){const [x,y]=pins[i];ctx.beginPath();ctx.arc(x,y,1.55*unit,0,tau);ctx.fill()}},
+ ([a,b],u)=>{
+ const x=a[0]+u*(b[0]-a[0]),y=a[1]+u*(b[1]-a[1]);
+ segment(g,a[0],a[1],x,y,col,1.14*unit)
+ })
  }
  function growth(ice){
  const step=unit*(9-5.8*D),cols=Math.ceil(cw/step),rows=Math.ceil(ch/step),n=cols*rows;
@@ -1884,19 +1914,55 @@ function buildStudio(mode,frame,X,Y,W,H,rand){
  }
  return accumulate(marks,(ctx,p)=>{ctx.fillStyle='#24232b';ctx.fill(p)})
  }
- const rows=[];
- for(let y=y0;y<h-y0;y+=s){
+ // Precompute the smooth relief and two periodic waves. A palette lookup
+ // gives each strand a bright core with a thin fringe at fractional pixels.
+ const gap=unit*(13-9.2*D),step=Math.max(1,Math.round(2.5*unit));
+ const palette=$('echoTone').value.split(',').map(Number);
+ const img=g.createImageData(w,h),pixels32=new Uint32Array(img.data.buffer);
+ const lut=new Uint32Array(256),bytes=new Uint8ClampedArray(lut.buffer);
+ for(let j=0;j<256;j++){
+ for(let k=0;k<3;k++)bytes[4*j+k]=[9,20,32][k]+(palette[k]-[9,20,32][k])*Math.pow(j/255,.86);
+ bytes[4*j+3]=255
+ }
+ const rows=[],start=Math.ceil(x0),stop=Math.floor(w-x0);
+ const amp=unit*(4+16*A),soft=gap*.46;
+ for(let y=y0+gap*.5;y<h-y0;y+=gap){
  const row=[];
- for(let x=x0;x<w-x0;x+=s*.76)row.push([x,dark(x,y)]);
- rows.push([y,row])
+ for(let x=start;x<=stop+step;x+=step){
+ let sum=0;
+ for(let j=-2;j<=2;j++){
+ const a=x+j*step;
+ sum+=(3-Math.abs(j))*(dark(a,y)*2+dark(a,y-soft)+dark(a,y+soft))
  }
+ const d=sum/36,bias=clamp(.65*d+.35*dark(x,y));
+ const q=x/w*11+y/h*4,r=x/w*5-y/h*9;
+ const disp=amp*A*(.16+.84*d);
+ row.push([y-amp*(d-.35),disp*Math.cos(q),disp*Math.sin(q),disp*.32*Math.cos(r),disp*.32*Math.sin(r),bias])
+ }
+ rows.push(row)
+ }
+ const intensity=new Uint8Array(w*h);
  return t=>{
- clear();g.strokeStyle='#77e8ed';g.lineWidth=unit*1.55;g.lineJoin='round';
- for(const [y,row] of rows){
- g.beginPath();
- for(const [x,d] of row)g.lineTo(x,y-d*unit*(6+21*A)*(1+.31*Math.sin(t*tau+x/w*14+y/h*7)) +unit*A*3*Math.cos(t*tau+x/w*10));
- g.stroke()
+ intensity.fill(0);
+ const si=Math.sin(t*tau),co=Math.cos(t*tau),s2=Math.sin(2*t*tau),c2=Math.cos(2*t*tau);
+ for(const row of rows){
+ let prev=0,lastD=0,x=start;
+ for(let j=0;j<row.length;j++){
+ const p=row[j],height=p[0]+si*p[1]+co*p[2]+s2*p[3]+c2*p[4];
+ if(j>0)for(let l=0;l<step&&x<stop;l++,x++){
+ const f=l/step,d=lastD+(p[5]-lastD)*f,mid=prev+(height-prev)*f;
+ const a=.43+unit*.29+gap*.29*d*d+.2*Math.abs(height-prev)/step;
+ const power=60+195*Math.min(1,1.42*d);
+ for(let b=Math.max(0,Math.floor(mid-a));b<=mid+a+1&&b<h;b++){
+ const i=b*w+x,ink=power*clamp(a+.52-Math.abs(mid-b));
+ intensity[i]=Math.min(255,intensity[i]+ink)
  }
+ }
+ prev=height;lastD=p[5]
+ }
+ }
+ for(let i=0;i<intensity.length;i++)pixels32[i]=lut[intensity[i]];
+ g.putImageData(img,0,0)
  }
  }
  function dust(){
@@ -1972,7 +2038,7 @@ for(const id of ['spread','grain','wind','tide','slip']){
  $(id).oninput=()=>$(id+'V').textContent=$(id).value+'%';
  $(id).onchange=()=>refresh(true);
 }
-for(const id of ['washColor','reverseWash','scatter'])$(id).onchange=()=>refresh(true);
+for(const id of ['washColor','reverseWash','scatter','echoTone','filament','weave','windSide'])$(id).onchange=()=>refresh(true);
 
 // A fixed absorption field keeps the paper fibres and grain trajectories
 // identical when seeking, playing in real time or exporting offline.
@@ -2081,30 +2147,34 @@ function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
  layout(location=1) in vec4 info;
  uniform vec2 size;
  uniform vec4 controls;
- uniform float seconds,renderScale;
+ uniform float seconds,renderScale,direction;
  out float opacity;
  out float hue;
  void main(){
  float t=controls.x,wind=controls.y,slip=controls.z,scatter=controls.w;
  float delay=data.z,z=data.w,j=info.z,fault=info.w;
- float build=t/mix(.9,.62,scatter);
- float land=.57*delay+.19+.22*z;
- float fly=clamp((land-build)/(.19+.22*z),0.,1.);
- float erosion=mix(delay,fault,slip*.68);
+ float build=t/mix(.91,.635,scatter);
+ float durationIn=.24+.17*z;
+ float land=.57*delay+durationIn;
+ float fly=clamp((land-build)/durationIn,0.,1.);
+ float erosion=mix(delay,fault,slip*.58);
  float outTime=.702+.135*erosion+.043*j;
  float gust=scatter*clamp((t-outTime)/(.112+.027*z),0.,1.);
  if(fly>=1.||gust>=1.){gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;opacity=0.;hue=0.;return;}
  vec2 p=data.xy/size;
  float weak=smoothstep(.22,.88,1.-fault+(.5-z)*.42);
  float loose=weak*slip*smoothstep(-.05,.15,build-land);
- float drift=sin(seconds*3.1+fault*14.+j*4.);
- float crack=smoothstep(outTime-.115,outTime+.055,t)*scatter;
- float fall=loose*(.002+.011*weak+.002*drift+.31*crack*crack);
- p+=vec2(fall*(.05+.28*j)+loose*.0015*drift,fall);
+ float drift=sin(seconds*2.35+fault*14.+j*4.);
+ float crack=smoothstep(outTime-.105,outTime+.055,t)*scatter;
+ float fall=loose*(.001+.006*weak+.0014*drift+.34*crack*crack);
+ p+=vec2(direction*fall*(.11+.42*j)+loose*.0015*drift,fall);
  float m=fly+gust;
  float wave=sin(p.y*8.+m*4.+delay*3.);
- p.x+=(gust*gust-fly*fly)*(1.12+.32*z);
- p.y+=m*m*j*.12+wind*sin(m*3.14159)*(.085*wave+.066*j-.04);
+ float lift=sin(m*3.14159);
+ float ripple=sin(p.y*18.+fault*5.+m*6.+t*9.);
+ p.x+=direction*((gust*gust-fly*fly)*(1.12+.32*z)+wind*lift*(.036*ripple+.07*j));
+ p.y+=m*m*j*.12+wind*lift*(.079*wave+.082*j-.051+.035*ripple)
+      -.014*wind*abs(sin(17.*m+z*2.))*lift;
  gl_Position=vec4(2.*p.x-1.,1.-2.*p.y,0.,1.);
  gl_PointSize=max(1.,info.y*1.41*renderScale);
  opacity=info.x*(1.-.53*m*m)*(1.-.26*crack);
@@ -2129,19 +2199,19 @@ function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
  for(let i=0;i<2;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,i*16)}
  gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  const loc=name=>gl.getUniformLocation(program,name);
- sandGPU={canvas,gl,buffer,sz:loc('size'),ctrl:loc('controls'),sec:loc('seconds'),resolution:loc('renderScale')};
+ sandGPU={canvas,gl,buffer,sz:loc('size'),ctrl:loc('controls'),sec:loc('seconds'),resolution:loc('renderScale'),side:loc('direction')};
  canvas.addEventListener('webglcontextlost',()=>{sandGPU=false})
  }
- const {canvas,gl,sz,ctrl,sec,resolution}=sandGPU;
+ const {canvas,gl,sz,ctrl,sec,resolution,side}=sandGPU;
  canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);
- gl.uniform2f(sz,w,h);gl.bufferData(gl.ARRAY_BUFFER,grains.subarray(0,end),gl.STATIC_DRAW);
+ gl.uniform1f(side,+$('windSide').value);gl.uniform2f(sz,w,h);gl.bufferData(gl.ARRAY_BUFFER,grains.subarray(0,end),gl.STATIC_DRAW);
  if(gl.getError()!==gl.NO_ERROR)throw Error('buffer');
  const bg=document.createElement('canvas');bg.width=w;bg.height=h;
  bg.getContext('2d').putImageData(new ImageData(basePixels,w,h),0,0);
  return t=>{
  if(gl.isContextLost())return false;
  // Rasterize the live preview at display scale. Exports keep the requested resolution.
- const zoom=busy||!raf?1:Math.min(1,Math.max(800,c.clientWidth*devicePixelRatio)/w,Math.max(800,c.clientHeight*devicePixelRatio)/h);
+ const zoom=busy||!raf?1:Math.min(1,Math.max(768,Math.min(1280,c.clientWidth*devicePixelRatio))/w,Math.max(768,Math.min(1280,c.clientHeight*devicePixelRatio))/h);
  const rw=Math.round(w*zoom),rh=Math.round(h*zoom);
  if(canvas.width!==rw||canvas.height!==rh){canvas.width=rw;canvas.height=rh;gl.viewport(0,0,rw,rh)}
  gl.uniform1f(resolution,zoom);
@@ -2156,12 +2226,12 @@ function sandRenderer(w,h,grains,end,basePixels,wind,slip,scatter){
 function sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick){
  const {width:w,height:h,data:pix}=frame;
  const size=+$('grain').value/100,wind=+$('wind').value/100,scatter=$('scatter').checked;
- const slip=+$('slip').value/100;
+ const slip=+$('slip').value/100,dir=+$('windSide').value;
  const pitch=Math.max(1.28,(1.46+size*1.84)*unit);
  const count=Math.ceil(w/pitch)*Math.ceil(h/pitch);
  const grains=new Float32Array(count*8),basePixels=new Uint8ClampedArray(pix.length);
  for(let i=0,k=0;i<paper.length;i++,k+=4){
- const v=paper[i];basePixels[k]=v+26;basePixels[k+1]=v;basePixels[k+2]=v-45;basePixels[k+3]=255
+ const v=paper[i]+2.6*Math.sin(i%w/(23*unit)+.8*Math.sin((i/w|0)/(46*unit))+i/w/(7*unit));basePixels[k]=v+26;basePixels[k+1]=v;basePixels[k+2]=v-45;basePixels[k+3]=255
  }
  let end=0;
  for(let y=0;y<h;y+=pitch)for(let x=0;x<w;x+=pitch){
@@ -2171,10 +2241,10 @@ function sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick){
  if(d<.015||rand()>Math.sqrt(d)*1.25)continue;
  const sway=.04*Math.sin(b/h*12)+.024*Math.sin(b/h*29+a/w*4);
  grains[end++]=a;grains[end++]=b;
- grains[end++]=clamp(.05+.83*a/w+sway+.11*rand());
+ grains[end++]=clamp(.05+.83*(dir===1?a/w:1-a/w)+sway+.11*rand());
  grains[end++]=rand();
- grains[end++]=(.16+.84*Math.sqrt(d))*(.89+.11*rand());
- grains[end++]=Math.max(1,Math.round(pitch*(.78+.50*rand())));
+ grains[end++]=(.15+.91*Math.pow(d,.72))*(.89+.11*rand());
+ grains[end++]=Math.max(1,Math.round(pitch*(.76+.56*rand())));
  grains[end++]=rand()-.5;
  // Adjacent grains lose support together. The fracture propagates down
  // a narrow winding channel, with small deviations per grain.
@@ -2220,8 +2290,9 @@ function sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick){
  }
  if(flight||away){
  const t=away||flight,travel=t*t;
- x+=(away?1:-1)*travel*w*(1.04+z*.44);
- y+=h*(.04+wind*.22)*(j*travel+Math.sin(3.14*t)*(.52*Math.sin(7*t+grains[i+1]/h*8)+j*.34-.46));
+ const ripple=Math.sin(y/h*18+fault*5+t*6+progress*9);
+ x+=dir*((away?1:-1)*travel*w*(1.12+z*.32)+wind*w*Math.sin(t*Math.PI)*(.036*ripple+.07*j));
+ y+=h*(.04+wind*.22)*(j*travel+Math.sin(3.14*t)*(.52*Math.sin(7*t+grains[i+1]/h*8)+j*.34-.46+.16*ripple));
  strength*=1-travel*.7
  }
  x=Math.floor(x);y=Math.floor(y);
