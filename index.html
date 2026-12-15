@@ -49,7 +49,7 @@ input[type=checkbox]{width:18px;height:18px}
 #markFace,#pickerTools button{margin-top:10px;width:100%}
 #applyFace{background:var(--lime);color:#111}
 </style>
-<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 6.3</strong><small>STUDIO RYSUNKU</small></header>
+<header><strong class="row"><svg viewBox="0 0 40 36"><path stroke-width="3" d="M3 29L15 6 11 30 27 5 20 30 37 10"/></svg>Kreska 6.4</strong><small>STUDIO RYSUNKU</small></header>
 <main><section>
 <div class="row spread" id="info"><span id="name">Przykład · Pawilon</span><small id="size"></small></div>
 <div id="stage"><canvas id="art" aria-label="Podgląd animacji"></canvas></div>
@@ -73,6 +73,9 @@ input[type=checkbox]{width:18px;height:18px}
 <select id="washColor"><option value="17,24,32">Czerń</option><option value="19,51,97">Indygo</option><option value="84,43,23">Sepia</option></select>
 <label class="row spread" for="spread">Rozlewanie <output id="spreadV">70%</output></label>
 <input id="spread" type="range" min="0" max="100" value="70">
+<label class="row spread" for="tide">Nieregularny brzeg <output id="tideV">75%</output></label>
+<input id="tide" type="range" min="0" max="100" step="1" value="75">
+<p>Im wyższa wartość, tym więcej papieru zostaje wokół plamy. Ustaw 0%, aby wypełnić cały obraz.</p>
 <label class="row"><input type="checkbox" id="reverseWash">Odwróć animację</label>
 </div>
 <div id="sandTools" hidden>
@@ -81,6 +84,9 @@ input[type=checkbox]{width:18px;height:18px}
 <input id="grain" type="range" min="0" max="100" value="45">
 <label class="row spread" for="wind">Siła podmuchów <output id="windV">55%</output></label>
 <input id="wind" type="range" min="0" max="100" value="55">
+<label class="row spread" for="slip">Osypywanie ziaren <output id="slipV">65%</output></label>
+<input id="slip" type="range" min="0" max="100" value="65">
+<p>Ziarna drżą i osuwają się małymi strużkami. Przy 0% pozostają stabilne po ułożeniu.</p>
 <label class="row"><input type="checkbox" id="scatter" checked>Rozwiej piasek na końcu</label>
 </div>
 <div id="sketchHead">
@@ -1518,7 +1524,7 @@ function switchTools(){
  $('sandTools').hidden=material()!=='sand';
 }
 $('material').onchange=()=>{switchTools();refresh(true)};
-for(const id of ['spread','grain','wind']){
+for(const id of ['spread','grain','wind','tide','slip']){
  $(id).oninput=()=>$(id+'V').textContent=$(id).value+'%';
  $(id).onchange=()=>refresh(true);
 }
@@ -1564,7 +1570,7 @@ function prepareMaterial(img){
  const rim=smooth(clamp((margin+.055*f)/.066));
  tone[i]=rim*clamp((sand?d: .68*d+.32*smooth(clamp((d-.30)*3)))+.11*f*d+.07*grit*d)
  }
- return sand?sandFrames(frame,paper,tone,rand,unit):washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre)
+ return sand?sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick):washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre)
 }
 function washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre){
  const {width:w,height:h,data:pix}=frame,arrival=new Float32Array(w*h);
@@ -1585,10 +1591,14 @@ function washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre){
  arrival[i]=t;
  if(tone[i]>.01){last=Math.max(last,t);first=Math.min(first,t)}
  }
+ const tide=+$('tide').value/100;
+ const limit=1-.53*Math.pow(tide,.72);
  const span=Math.max(.01,last-first),bleed=.028+.095*spread;
  for(let i=0;i<arrival.length;i++)arrival[i]=.005+.80*clamp((arrival[i]-first)/span);
  return progress=>{
- const time=reverse?1-progress:progress;
+ const t=reverse?1-progress:progress;
+ // The advancing wet front stays visible as a tide mark at rest.
+ const time=limit*(t+.14*t*t*(1-t));
  for(let i=0,k=0;i<tone.length;i++,k+=4){
  const age=time-arrival[i],p=paper[i];
  let ink=0;
@@ -1604,12 +1614,13 @@ function washFrames(frame,paper,tone,rand,unit,cloud,pool,wick,fibre){
  g.putImageData(frame,0,0)
  }
 }
-function sandFrames(frame,paper,tone,rand,unit){
+function sandFrames(frame,paper,tone,rand,unit,cloud,pool,wick){
  const {width:w,height:h,data:pix}=frame;
  const size=+$('grain').value/100,wind=+$('wind').value/100,scatter=$('scatter').checked;
+ const slip=+$('slip').value/100;
  const pitch=Math.max(1.05,(1.28+size*1.72)*unit);
  const count=Math.ceil(w/pitch)*Math.ceil(h/pitch);
- const grains=new Float32Array(count*7),basePixels=new Uint8ClampedArray(pix.length);
+ const grains=new Float32Array(count*8),basePixels=new Uint8ClampedArray(pix.length);
  for(let i=0,k=0;i<paper.length;i++,k+=4){
  const v=paper[i];basePixels[k]=v+26;basePixels[k+1]=v;basePixels[k+2]=v-45;basePixels[k+3]=255
  }
@@ -1625,16 +1636,47 @@ function sandFrames(frame,paper,tone,rand,unit){
  grains[end++]=rand();
  grains[end++]=(.16+.84*Math.sqrt(d))*(.89+.11*rand());
  grains[end++]=Math.max(1,Math.round(pitch*(.78+.50*rand())));
- grains[end++]=rand()-.5
+ grains[end++]=rand()-.5;
+ // Adjacent grains lose support together. The fracture propagates down
+ // a narrow winding channel, with small deviations per grain.
+ const bend=a+unit*(28*cloud(a,b)+16*pool(a,b)+5*wick(a,b));
+ const fault=.48+.47*cloud(a,b)+.40*pool(Math.max(0,bend),b*.57)+.22*wick(a,b*.41);
+ grains[end++]=clamp(fault+.18*(b/h-.5)+.1*(a/w-.5));
  }
  return progress=>{
  pix.set(basePixels);
  const build=clamp(progress/(scatter?.63:.9)),gust=scatter?clamp((progress-.75)*4.3):0;
- for(let i=0;i<end;i+=7){
+ const breakTime=scatter?clamp((progress-.61)/.36):clamp((progress-.81)/.19)*.40;
+ const seconds=progress*duration/1000;
+ for(let i=0;i<end;i+=8){
  const delay=grains[i+2],z=grains[i+3],j=grains[i+6];
- const flight=clamp(1-(build-.63*delay)/(.14+.22*z)),away=clamp((gust-.53*delay)/(.14+.32*z));
+ const flight=clamp(1-(build-.63*delay)/(.14+.22*z));
+ const fault=grains[i+7],weak=clamp((.9-fault)*1.3);
+ const away=clamp((gust-.53*(delay+slip*.45*(fault-delay)))/(.14+.32*z));
  if(flight===1||away===1)continue;
  let x=grains[i],y=grains[i+1],strength=grains[i+4];
+ if(slip&&flight<.15&&away<1){
+ // Small avalanches settle before the main release. Their position is
+ // evaluated at absolute time, including on reverse seeks and export.
+ const age=build-.63*delay-.14-.22*z;
+ const loose=clamp((weak*slip+.18*slip-z)*4);
+ if(loose>0){
+ const tick=seconds*(1.9+z)+fault*3+j;
+ const phase=tick-Math.floor(tick),roll=4*phase*(1-phase);
+ const settle=clamp((age+.045)*12);
+ const creep=settle*slip*loose*unit*clamp(1-flight/.15);
+ x+=creep*(2*j+roll*(2+5*j));
+ y+=creep*(3+roll*roll*(3+9*weak)+18*clamp(age*2)*weak);
+ }
+ const release=clamp((breakTime-.60*fault-.17*z)*3.3)*clamp(1-flight/.15);
+ if(release>0){
+ const fall=release*release*slip;
+ const drop=h*fall*(.05+.43*weak+.24*z);
+ x+=drop*(.06+.45*j+.10*wind);
+ y+=drop;
+ strength*=1-.38*fall
+ }
+ }
  if(flight||away){
  const t=away||flight,travel=t*t;
  x+=(away?1:-1)*travel*w*(1.04+z*.44);
